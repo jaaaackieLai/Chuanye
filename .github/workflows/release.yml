@@ -1,0 +1,91 @@
+# 推送 v1.2.3 標籤 → 編譯、測試、發布安裝檔與 update.txt（已安裝的川頁用它判斷有沒有新版）。
+# 標籤必須和 VERSION 相同。手動執行（workflow_dispatch）和推送 main 只編譯與測試，不發布。
+# 推送 main 是為了準備快取：標籤只讀得到 main 的快取，讀不到其他標籤的。所以只在 paths 的檔案改變時執行。
+name: release
+on:
+  push:
+    tags: ["v*.*.*"]
+    branches: [main]
+    paths: [Cargo.lock, Cargo.toml, crates/*/Cargo.toml, .cargo/config.toml, build.py, .github/workflows/release.yml]   # 推送標籤時不看 paths
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    permissions:
+      contents: write        # 只用來建立 Release
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - name: Check version
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION 格式不正確：$v" }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$v") { throw "標籤 $env:GITHUB_REF_NAME 和 VERSION ($v) 不同" }
+          "VER=$v" >> $env:GITHUB_ENV
+      - name: Install pinned toolchain
+        run: |
+          function Get-Pinned($url, $sha, $out) {
+            Invoke-WebRequest $url -OutFile $out
+            if ((Get-FileHash $out -Algorithm SHA256).Hash -ne $sha) { throw "雜湊不符：$url" }
+          }
+          $ProgressPreference = 'SilentlyContinue'; New-Item -ItemType Directory -Force third_party/toolchain | Out-Null
+          Get-Pinned https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip 3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797 $env:RUNNER_TEMP/llvm.zip
+          tar -xf $env:RUNNER_TEMP/llvm.zip -C third_party/toolchain; if ($LASTEXITCODE) { throw "解壓縮失敗" }
+          # 版本固定在 1.100.1；rustup 會核對各元件的雜湊，套件版本與雜湊在 Cargo.lock
+          Get-Pinned https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-pc-windows-gnu/rustup-init.exe 3363f8d4543cb7fc4fccd01acfd3cab48d17d6c2243e4fd8e8cc82db71ad5def $env:RUNNER_TEMP/rustup-init.exe
+          $env:RUSTUP_HOME = "$PWD/third_party/rust/rustup"; $env:CARGO_HOME = "$PWD/third_party/rust/cargo"
+          & $env:RUNNER_TEMP/rustup-init.exe -y --no-modify-path --profile minimal --default-host x86_64-pc-windows-gnullvm --default-toolchain 1.100.1 -t i686-pc-windows-gnullvm; if ($LASTEXITCODE) { throw "Rust 安裝失敗" }
+          Get-Pinned https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe 8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0 $env:RUNNER_TEMP/inno.exe
+          $p = Start-Process $env:RUNNER_TEMP/inno.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER' -Wait -PassThru; if ($p.ExitCode) { throw "Inno Setup 安裝失敗" }
+          # build.py 用 cargo-about 產生安裝檔附上的 Cargo 套件授權
+          Get-Pinned https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-pc-windows-msvc.tar.gz 9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02 $env:RUNNER_TEMP/cargo-about.tar.gz
+          New-Item -ItemType Directory -Force third_party/cargo-about | Out-Null
+          tar -xzf $env:RUNNER_TEMP/cargo-about.tar.gz -C third_party/cargo-about --strip-components=1; if ($LASTEXITCODE) { throw "cargo-about 解壓縮失敗" }
+          python -m pip install --disable-pip-version-check pillow==12.2.0; if ($LASTEXITCODE) { throw "pip 失敗" }
+      # 只存相依套件的編譯結果。套件的原始碼不存，每次都重新下載，並由 cargo 核對 Cargo.lock 的雜湊
+      - name: Restore compiled dependencies
+        id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: build/target
+          key: deps-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', '.cargo/config.toml', 'build.py', '.github/workflows/release.yml') }}
+      - name: Build
+        run: |
+          python scripts/make_icon.py; if ($LASTEXITCODE) { throw "icon" }
+          python build.py; if ($LASTEXITCODE) { throw "build" }
+      - name: Test
+        run: |
+          python build.py test; if ($LASTEXITCODE) { throw "cargo test" }
+          python tests/test_update.py; if ($LASTEXITCODE) { throw "test_update" }
+          python tests/check_contrast.py; if ($LASTEXITCODE) { throw "check_contrast" }
+          python scripts/make_manifest.py; if ($LASTEXITCODE) { throw "manifest" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        if: github.ref_type != 'tag'
+        with:
+          name: Chuanye-Setup
+          path: |
+            dist/Chuanye-Setup-*.exe
+            dist/update.txt
+      - name: Keep only dependencies
+        if: github.ref_type != 'tag' && steps.deps.outputs.cache-hit != 'true'
+        run: python build.py keep-deps; if ($LASTEXITCODE) { throw "keep-deps" }
+      - name: Save compiled dependencies
+        if: github.ref_type != 'tag' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: build/target
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$env:VER" "dist/Chuanye-Setup-$env:VER.exe" dist/update.txt --verify-tag --title "川頁 $env:VER" --generate-notes
+          if ($LASTEXITCODE) { throw "發布失敗" }

@@ -1,0 +1,31 @@
+# 游標前的文字（\n 是換行）、補字、信心。後兩欄由 scripts/06_english_model.py cases 計算
+See you tomor	row	1.000
+Thank you very mu	ch	1.000
+I would like to schedule a meet	ing	0.970
+Good mor	ning	0.992
+Could you please send me the docu	ment	0.368
+I am looking forw	ard	1.000
+The weather is beaut	iful	0.948
+How are yo	ur	0.010
+We need to fin	ish	0.051
+She works at the univer	sity	0.962
+it is import	ant	0.999
+Happy birth	day	1.000
+\nWhat do you th	ink	0.994
+Hello, my na	me	0.993
+I don't kn	ow	1.000
+Let me know if you have any ques	tions	0.988
+The United Sta	tes	1.000
+Do you wa	nt	0.919
+I can't beli	eve	0.998
+in the mid	dle	0.814
+as soon as poss	ible	1.000
+for exam	ple	1.000
+on the other ha	nd	0.796
+He was born in the nineteenth cen	tury	0.995
+Yesterday I met an old fri	end	0.982
+Please find the attached fi	rst	0.204
+W	hat	0.230
+t	he	0.279
+We'll s	ee	0.430
+You sho	uld	0.689

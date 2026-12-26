@@ -1,0 +1,64 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+license = "MIT"
+version = "0.0.0" # 產品版本號只寫在 VERSION
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+# 功能集中列在這裡：各套件用同一組功能，windows 才只需要編譯一次
+windows = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Networking_WinHttp",
+    "Win32_Security",
+    "Win32_Security_Authentication_Identity",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_Storage_Xps",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_TextServices",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = { version = "0.101", default-features = false } # 功能和 windows 要求的相同，才不會多編譯一份
+ferrous-opencc = { version = "0.4.0", default-features = false, features = ["s2t-conversion"] } # 只有語音聽寫使用
+engine = { path = "crates/engine" }
+common = { path = "crates/common" }
+update = { path = "crates/update" }
+voice = { path = "crates/voice" }
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+
+# 測試、examples 和評測工具：不進安裝檔，所以不做 LTO。它們有二十多個執行檔，每個都做 LTO 會花很多時間
+[profile.quick]
+inherits = "release"
+lto = "off"
+codegen-units = 16

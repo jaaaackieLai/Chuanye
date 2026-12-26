@@ -1,0 +1,18 @@
+#include <windows.h>
+#include "version.h"
+1 ICON "chuanye.ico"
+#ifdef CY_EXE
+1 RT_MANIFEST "app.manifest"
+#endif
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION CY_VER_COMMA,0
+PRODUCTVERSION CY_VER_COMMA,0
+BEGIN
+  BLOCK "StringFileInfo" BEGIN BLOCK "040404B0" BEGIN
+    VALUE "FileDescription", L"川頁"
+    VALUE "ProductName", L"川頁"
+    VALUE "FileVersion", CY_VERSION
+    VALUE "ProductVersion", CY_VERSION
+  END END
+  BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x0404, 1200 END
+END

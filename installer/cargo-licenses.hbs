@@ -1,0 +1,19 @@
+# Cargo 套件授權
+
+川頁的 DLL 和執行檔包含下列 Cargo 套件的程式碼。build.py 建置安裝檔時，用 cargo-about 從 `Cargo.lock` 產生這個檔案。其他第三方資料與授權見 THIRD_PARTY_NOTICES.md。
+
+{{#each overview}}
+- {{name}}：{{count}} 個套件
+{{/each}}
+{{#each licenses}}
+
+## {{name}}
+
+{{#each used_by}}
+- {{crate.name}} {{crate.version}}{{#if crate.repository}}：{{crate.repository}}{{/if}}
+{{/each}}
+
+~~~~text
+{{{text}}}
+~~~~
+{{/each}}

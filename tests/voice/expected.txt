@@ -1,0 +1,4 @@
+我今天早上去便利商店買咖啡，然後搭捷運去公司開會。
+這個 function 的 return value 有問題，你幫我 review 一下這個 pull request。
+我們下週一要 deploy 新的版本，記得先跑 unit test，然後更新軟體和資料庫。
+頭髮後面有一點亂，等一下乾脆去剪一剪。

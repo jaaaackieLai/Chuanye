@@ -1,0 +1,16 @@
+[package]
+name = "tip"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+name = "chuanye"
+crate-type = ["cdylib"]
+
+[dependencies]
+engine.workspace = true
+common.workspace = true
+windows-core.workspace = true # `implement` 巨集產生的程式碼直接使用
+windows.workspace = true

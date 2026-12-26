@@ -1,0 +1,21 @@
+# 建置產物：解開的模型、DLL、測試程式、評測中間檔、瀏覽器測試設定檔
+/build/
+# 安裝檔：改放 GitHub Releases
+/dist/
+# 下載的編譯器、詞庫、語料（來源與授權見 README、docs/THIRD_PARTY_NOTICES.md）
+/third_party/
+# Python
+/.venv/
+__pycache__/
+*.pyc
+# 個人輸入資料：絕對不要進版控
+.chuanye/
+learned.txt
+phrases.txt
+# 編輯器與系統
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+# 執行紀錄
+/logs/

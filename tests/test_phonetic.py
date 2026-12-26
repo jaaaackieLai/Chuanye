@@ -1,0 +1,165 @@
+"""注音選字實驗的離線測試。"""
+import sys
+from pathlib import Path
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from phonetic import cases
+
+
+class Evaluation(unittest.TestCase):
+    def test_extra_training_pairs_exclude_reference_sentences(self):
+        from phonetic_usage import prepare
+        examples = [("朋友玩得真好", "朋友玩的真好"), ("走得有點慢", "走的有點慢"),
+                    ("我們玩得開心", "我們玩的開心"), ("好好休息", "好好休息")]
+        self.assertEqual(prepare(examples, ["走得有點慢", "我們玩的開心"]), [examples[0]])
+
+    def test_export_preserves_the_empty_character_embedding(self):
+        from phonetic_net import Predictor
+        from phonetic_pack import input_embeddings
+        import torch
+        net = Predictor(dict(sounds=["", "|", "ㄋㄧˇ"], chars=["", "|", "你"], candidates=[[], [], [2]]))
+        with torch.no_grad():
+            net.char.weight[0].fill_(0.25)
+        actual = input_embeddings(net)
+        self.assertTrue(torch.allclose(actual[2], net.sound.weight[2] + net.context(net.char.weight[0])))
+        self.assertTrue(torch.equal(actual[0], net.sound.weight[0]))
+
+    def test_lexicon_pairs_stay_with_related_readings(self):
+        from phonetic_lexicon import partition
+        words = [dict(word=f"詞{i}", readings=[f"音{i//2}"]) for i in range(100)]
+        train, test = partition(words)
+        self.assertTrue(train and test)
+        self.assertEqual(len(train)+len(test), len(words))
+        self.assertTrue({x["readings"][0] for x in train}.isdisjoint({x["readings"][0] for x in test}))
+        self.assertEqual({x["word"] for x in partition(words[::-1])[1]}, {x["word"] for x in test})
+
+    def test_particle_window_never_reads_future_or_target(self):
+        from phonetic_particle import windows
+        import torch
+        row = windows(torch.tensor([1, 2, 3, 4, 5, 6, 1, 9]), torch.tensor([3]))
+        self.assertEqual(row.tolist(), [[0, 0, 0, 2, 3, 5, 6, 0]])
+
+    def test_hold_can_protect_the_immediately_previous_character(self):
+        from phonetic_eval import combine, build_decoder
+        from phonetic import ROOT
+        build_decoder()
+        row = ("", "ㄊㄚ-ㄇㄣ˙", [[{"她": 0., "他": -12.}], [{"她": -8., "他": 0.}, {"們": 0.}]])
+        free, protected = combine(ROOT/"build/model.bin", [row], [(2, 0, 0), (2, 0, 0, 0, 0, 0, 2, 50)])
+        self.assertEqual(free[0]["seq"], ["她", "他們"])
+        self.assertEqual(protected[0]["seq"], ["她", "她們"])
+
+    def test_parallel_calibration_preserves_feature_mode(self):
+        from phonetic_eval import combine
+        from unittest.mock import patch
+        from subprocess import CompletedProcess
+        row = ("", "ㄊㄚ", [[{"他": 0.}]])
+        def run(cmd, env, **kwargs):
+            self.assertEqual(env.get("PHONETIC_FEATURES"), "1")
+            return CompletedProcess(cmd, 0, stdout="他 1 2 3 4 5 6\n")
+        with patch("phonetic_eval.subprocess.run", run):
+            rows, = combine("model", [row, row], [(1,)], jobs=2, features=True)
+        self.assertEqual(rows, [[["他", *"123456"]]]*2)
+
+    def test_ranking_loss_rewards_the_original_and_ignores_padding(self):
+        from train_contrast import ranking_loss
+        import torch
+        # 第一列是原句，第二列是同音競爭句。最後一格是補齊。
+        y = torch.tensor([[3, 4, 0], [3, 5, 0]])
+        logits = torch.zeros((2, 3, 8))
+        base = ranking_loss(logits, y)
+        logits[:, 1, 4] = 3.
+        better = ranking_loss(logits, y)
+        self.assertLess(better, base)
+        logits[1, 2, 0] = 30.
+        torch.testing.assert_close(ranking_loss(logits, y), better)
+
+    def test_ranking_pairs_skip_equivalent_characters(self):
+        from phonetic_contrast import select_negative
+        self.assertEqual(select_negative("她在家", ["她在家", "他在家", "他再家"]), "他再家")
+        self.assertIsNone(select_negative("她在家", ["他在家"]))
+
+    def test_quantized_context_model_can_change_a_tie(self):
+        from phonetic_lm import LanguageModel, export
+        from phonetic_eval import combine, build_decoder
+        from phonetic import ROOT
+        import tempfile
+        import torch
+        build_decoder()
+        with tempfile.TemporaryDirectory() as tmp:
+            model = LanguageModel(64, 1, 8, 8)
+            with torch.no_grad():
+                for p in model.parameters():
+                    p.zero_()
+                model.norm.weight.fill_(1)
+                model.emb.weight[2, 0] = 1.
+                model.emb.weight[4, 0] = 2.
+            torch.save(dict(config=model.config, state=model.state_dict(), chars="他她它牠", step=0), Path(tmp)/"tiny.pt")
+            lm = Path(tmp)/"tiny.bin"
+            export(Path(tmp)/"tiny.pt", lm)
+            sample = [("", "ㄊㄚ", [[{"他": 0., "她": 0.}]])]
+            rows, = combine(ROOT/"build/model.bin", sample, [(0, 0, 1, 0, 0, 2)], context=lm)
+            self.assertEqual(rows[0]["seq"], ["她"])
+            self.assertEqual(rows[0]["whole"], "她")
+
+    def test_article_does_not_pass_future_text_as_context(self):
+        from phonetic import article_cases
+        rows = list(article_cases(["你看，這裡。\tㄋㄧˇ ㄎㄢˋ ， ㄓㄜˋ ㄌㄧˇ 。"]))
+        self.assertEqual([row.before for row in rows], ["", "你看，"])
+        self.assertEqual([row.text for row in rows], ["你看", "這裡"])
+        self.assertEqual(rows[1].sounds, ["ㄓㄜˋ", "ㄌㄧˇ"])
+
+    def test_next_character_cannot_see_the_answer(self):
+        import torch
+        from phonetic_lm import LanguageModel
+        model = LanguageModel(64, 2, 32, 8).eval()
+        with torch.no_grad():
+            text = torch.tensor([[2, 4, 6, 8], [2, 4, 7, 9]])
+            score = model(text)
+            torch.testing.assert_close(score[0, :2], score[1, :2])
+            self.assertFalse(torch.equal(score[0, 2], score[1, 2]))
+
+    def test_neural_evidence_can_change_the_first_pass(self):
+        from phonetic_eval import combine, build_decoder
+        build_decoder()
+        from phonetic import ROOT
+        # 單字沒有前文，強烈證據應可分別選出「他」和「她」。
+        sample = [("", "ㄊㄚ", [[{"他": 0., "她": -12.}]]),
+                  ("", "ㄊㄚ", [[{"他": -12., "她": 0.}]])]
+        out = combine(ROOT/"build/model.bin", sample, [(2., 0., 1.5)])
+        self.assertEqual([x["seq"] for x in out[0]], [["他"], ["她"]])
+
+    def test_prediction_is_constrained_to_the_input_syllable(self):
+        from phonetic_net import Predictor
+        import torch
+        vocab = dict(chars=["", "|", "工", "公", "式"], sounds=["", "|", "ㄍㄨㄥ", "ㄕˋ"],
+                     candidates=[[0], [1], [2, 3], [4]])
+        model = Predictor(vocab).eval()
+        with torch.no_grad():
+            result = model.choose("前文", ["ㄍㄨㄥ", "ㄕˋ"])
+        self.assertIn(result, ("公式", "工式"))
+
+    def test_every_prefix_counts_and_only_correct_to_wrong_is_damage(self):
+        from phonetic import metrics
+        result = metrics("我在家", ["我", "我在", "我再家"])
+        self.assertEqual(result, (1, 1, 1))
+        self.assertEqual(metrics("我在家", ["我", "我再", "我在家"]), (0, 1, 0))
+        with self.assertRaises(ValueError):
+            metrics("我在家", ["我", "我在家"])
+
+    def test_exclude_held_out_text_even_in_a_longer_paragraph(self):
+        from phonetic import exclude
+        blocked = exclude(["我想回家", "明天早上我們一起吃早餐"])
+        self.assertTrue(blocked("今天我想回家休息"))
+        self.assertTrue(blocked("明天早上我們一起吃晚餐"))
+        self.assertFalse(blocked("我們明天去吃飯"))
+
+    def test_context_is_separate_from_the_answer(self):
+        item, = cases(["公式\tㄍㄨㄥ-ㄕˋ\t數學要代入"])
+        self.assertEqual((item.before, item.sounds, item.text), ("數學要代入", ["ㄍㄨㄥ", "ㄕˋ"], "公式"))
+        with self.assertRaises(ValueError):
+            list(cases(["公事\tㄍㄨㄥ"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

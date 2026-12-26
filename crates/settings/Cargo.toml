@@ -1,0 +1,17 @@
+[package]
+name = "settings"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ChuanyeSettings"
+path = "src/main.rs"
+
+[dependencies]
+common.workspace = true
+engine.workspace = true
+update.workspace = true
+voice.workspace = true
+windows.workspace = true
