@@ -75,6 +75,10 @@ impl Overlay {
         (self.phase, self.phase_at, self.visible) = (phase, now, true);
         self.picture = Picture::new(self.anchor.2, phase, label);
         self.draw(now);
+        // WS_EX_TOPMOST 只把視窗放進置頂的一層。之後變成前景的置頂視窗會排在它上面，
+        // 實際使用時它也會落到一般視窗下面，所以每次顯示都重新移到最上層
+        // SAFETY: 視窗屬於這個執行緒
+        unsafe { _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
     }
 
     /// 開始淡出；`update` 回傳 false 時才完全消失

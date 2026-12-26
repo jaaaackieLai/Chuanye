@@ -27,8 +27,19 @@ static void Press(const WORD* k, int n, bool down) {
   SendInput(n, in, sizeof(INPUT));
 }
 static void Tap() { Press(kParts, 4, true); Pump(60); Press(kParts, 4, false); }
-static HWND Overlay() { HWND h = FindWindowW(L"ChuanyeListening", nullptr); return h && IsWindowVisible(h) ? h : nullptr; }
 static HWND App() { return FindWindowW(L"ChuanyeVoiceTest", nullptr); }
+// 使用者自己的川頁也有一個隱藏的聆聽窗，類別名稱相同，所以只找測試程式的那一個
+static HWND Overlay() {
+  DWORD app = 0; if (HWND a = App()) GetWindowThreadProcessId(a, &app); else return nullptr;
+  for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, L"ChuanyeListening", nullptr));) { DWORD pid = 0; GetWindowThreadProcessId(h, &pid); if (pid == app) return IsWindowVisible(h) ? h : nullptr; }
+  return nullptr;
+}
+// 聆聽窗在最上層：上面沒有測試視窗 W（後來才變成前景的置頂視窗），也沒有一般視窗
+static bool OnTop(HWND o) {
+  for (HWND h = GetWindow(o, GW_HWNDPREV); h; h = GetWindow(h, GW_HWNDPREV))
+    if (h == W || IsWindowVisible(h) && !(GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOPMOST)) return false;
+  return true;
+}
 static HANDLE Start(HANDLE job, const std::wstring& exe, const std::wstring& wav) {
   std::wstring cmd = L"\"" + exe + L"\" \"" + wav + L"\""; STARTUPINFOW si = {}; si.cb = sizeof si; PROCESS_INFORMATION p;
   if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, nullptr, &si, &p)) { printf("launch failed %lu\n", GetLastError()); Quit(2); }
@@ -56,14 +67,14 @@ int wmain(int argc, wchar_t** argv) {
   SetFocus(E); Pump(300); watching = true;
 
   puts("-- tap, speak, tap"); DWORD t = GetTickCount();
-  Tap(); OK(Wait(1000, Overlay)); printf("overlay after %lu ms\n", GetTickCount() - t);
+  Tap(); OK(Wait(1000, Overlay)); printf("overlay after %lu ms\n", GetTickCount() - t); OK(OnTop(Overlay()));
   // Windows 會逐字派送 Unicode 按鍵。等整句到齊，避免後面的字落入下一個測試。
   auto complete = [&] { return Text(E).size() >= want.size(); };
   Pump(speech); EQ(Text(E), L""); t = GetTickCount(); Tap(); OK(Wait(90000, complete)); printf("text after %lu ms\n", GetTickCount() - t);
   Pump(500); EQ(Text(E), want); OK(!Overlay()); OK(GetFocus() == E); OK(GetForegroundWindow() == W); OK(stolen == 0);
 
   puts("-- Esc while listening"); SetWindowTextW(E, L"");
-  const WORD esc = VK_ESCAPE; Tap(); OK(Wait(1000, Overlay)); Pump(1000); Press(&esc, 1, true); Pump(60); Press(&esc, 1, false);
+  const WORD esc = VK_ESCAPE; Tap(); OK(Wait(1000, Overlay)); OK(OnTop(Overlay())); Pump(1000); Press(&esc, 1, true); Pump(60); Press(&esc, 1, false);
   OK(Wait(1000, [] { return !Overlay(); })); Pump(2000); EQ(Text(E), L""); OK(GetForegroundWindow() == W);
 
   puts("-- hold to talk"); Press(kParts, 4, true); OK(Wait(1000, Overlay)); Pump(speech); Press(kParts, 4, false);
