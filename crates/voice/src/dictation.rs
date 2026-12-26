@@ -1,5 +1,5 @@
 //! 聽寫的流程：聆聽 → 辨識 → 送出文字。錄音、語音模型、視窗都在 [`World`] 後面，所以可以單獨測試。
-use crate::{audio, orb::Phase, speech::Transcript};
+use crate::{audio, capsule::Phase, speech::Transcript};
 use std::time::Duration;
 
 /// 按住快捷鍵超過這個時間，放開時就結束聆聽
@@ -150,7 +150,7 @@ impl Dictation {
         }
         self.id += 1;
         self.state = State::Transcribing;
-        world.show(Phase::Transcribing(0.0), "辨識中");
+        world.show(Phase::Transcribing, "辨識中");
         world.transcribe(self.id, pcm);
     }
 }

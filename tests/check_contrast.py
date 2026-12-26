@@ -1,5 +1,5 @@
 """檢查候選窗（candwin.rs）和設定視窗（theme.rs）的配色對比（WCAG 2.x）。文字 >= 4.5，候選字和設定的名稱 >= 7，控制項的外框 >= 3。
-聆聽窗的對比由 crates/voice/tests/orb.rs 檢查。"""
+聆聽窗的對比由 crates/voice/tests/capsule.rs 檢查。"""
 import pathlib, re, sys
 s = (pathlib.Path(__file__).parent.parent / "crates/tip/src/candwin.rs").read_text(encoding="utf-8")
 # 每個顏色一個 let，含深色、淺色兩組 (r, g, b)

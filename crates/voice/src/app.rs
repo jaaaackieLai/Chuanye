@@ -4,7 +4,7 @@ use crate::{
     audio::{Recorder, Source},
     dictation::{Dictation, Recorded, World},
     insert, keys,
-    orb::Phase,
+    capsule::Phase,
     overlay::Overlay,
     speech::{Error, Speech, Transcript},
     startup, text, window,

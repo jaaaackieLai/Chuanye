@@ -2,8 +2,8 @@
 //!   voice_tool install                            下載、核對並解壓縮語音模型
 //!   voice_tool transcribe <vulkan|cpu|auto> <wav>...   第一行是後端，之後每個檔案一行
 //!   voice_tool microphone                         錄一秒，只印出長度和音量，不存檔
-//!   voice_tool show                               在螢幕上顯示聆聽窗的各階段，約 9 秒。不錄音
-//!   voice_tool overlay <資料夾>                   把聆聽窗的各階段畫成 PNG，底色是淺色與深色桌面
+//!   voice_tool show                               在螢幕上顯示聆聽窗的各階段，約 10 秒。不錄音
+//!   voice_tool overlay <資料夾>                   把聆聽窗的各階段畫成 PNG：螢幕底部的一段，左半淺色、右半深色桌面
 use engine::{Model, UserDict};
 use std::{
     env, fs, io,
@@ -14,7 +14,7 @@ use std::{
 };
 use voice::{
     assets, audio,
-    orb::Phase,
+    capsule::Phase,
     overlay::{self, Overlay},
     speech::{self, Backend, Speech},
     text,
@@ -114,27 +114,52 @@ fn png(w: usize, h: usize, rgb: &[u8]) -> Vec<u8> {
 
 fn overlay(dir: &str) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    let scenes = [
-        ("listening_quiet", 1.0, 0.03, Phase::Listening, "聆聽中"),
-        ("listening", 1.3, 0.55, Phase::Listening, "聆聽中"),
-        ("listening_loud", 2.1, 1.0, Phase::Listening, "聆聽中"),
-        ("morph", 2.2, 0.6, Phase::Transcribing(0.2), "辨識中"),
-        ("transcribing", 3.0, 0.0, Phase::Transcribing(1.0), "辨識中"),
-        ("message", 0.0, 0.0, Phase::Message, "視窗已切換，文字已複製"),
-        ("message_long", 0.0, 0.0, Phase::Message, "Ctrl + 空白鍵 已被其他程式使用，請到川頁設定換一組快捷鍵"),
+    // 每個劇本是一串（秒數, 動作），在列出的秒數各存一張圖
+    type Act = fn(&mut overlay::Scene, i32);
+    let listen: Act = |s, dpi| s.show(dpi, Phase::Listening, "聆聽中");
+    let transcribe: Act = |s, dpi| s.show(dpi, Phase::Transcribing, "辨識中");
+    let fail: Act = |s, dpi| s.show(dpi, Phase::Message, "沒有聽到聲音");
+    let long: Act = |s, dpi| s.show(dpi, Phase::Message, "Ctrl + 空白鍵 已被其他程式使用，請到川頁設定換一組快捷鍵");
+    let hide: Act = |s, _| s.hide();
+    let plays: [(&[(f32, Act)], &[(&str, f32)]); 3] = [
+        (&[(0.0, listen), (3.6, transcribe), (5.4, hide)], &[("rise", 0.08), ("open", 0.3), ("quiet", 0.8), ("speak", 2.0), ("loud", 2.6), ("morph", 3.75), ("transcribing", 4.6), ("shrink", 5.5), ("sink", 5.68)]),
+        (&[(0.0, transcribe), (1.0, fail), (3.5, hide)], &[("message", 2.0)]),
+        (&[(0.0, long)], &[("message_long", 1.0)]),
     ];
-    for (name, time, level, phase, label) in scenes {
+    for (acts, shots) in plays {
         for dpi in [96, 192] {
-            let t = Instant::now();
-            let (w, h, pixels) = overlay::paint(dpi, time, level, phase, label);
-            let used = t.elapsed();
-            // 左半是白色桌面，右半是深色桌面
-            let rgb = pixels.iter().enumerate().flat_map(|(i, p)| {
-                let desk = if i % w < w / 2 { 245 } else { 30 };
-                [16, 8, 0].map(|s| ((p >> s & 0xFF) + desk * (255 - (p >> 24)) / 255).min(255) as u8)
-            });
-            fs::write(Path::new(dir).join(format!("{name}_{dpi}.png")), png(w, h, &rgb.collect::<Vec<_>>()))?;
-            println!("{name} {w}x{h} {used:.2?}");
+            let mut scene = overlay::Scene::default();
+            let (mut time, mut next) = (0.0, 0);
+            for &(name, at) in shots {
+                while time < at {
+                    while next < acts.len() && acts[next].0 <= time {
+                        acts[next].1(&mut scene, dpi);
+                        next += 1;
+                    }
+                    let level = if (0.8..3.5).contains(&time) { ((time * 5.1).sin() * (time * 3.3 + 1.0).sin()).abs() } else { 0.0 };
+                    scene.step(0.015, level, true);
+                    time += 0.015;
+                }
+                let t = Instant::now();
+                let frame = scene.frame();
+                let used = t.elapsed();
+                // 螢幕底部的一段：下緣是工作區底部，左半是白色桌面，右半是深色桌面
+                let (w, h) = (480 * dpi as usize / 96, 140 * dpi as usize / 96);
+                let mut rgb = Vec::with_capacity(w * h * 3);
+                for y in 0..h {
+                    for x in 0..w {
+                        let desk = if x < w / 2 { 245 } else { 30 };
+                        let p = frame.as_ref().and_then(|f| {
+                            let (fx, fy) = (x as i32 - w as i32 / 2 - f.at.0, y as i32 - h as i32 - f.at.1);
+                            (fx >= 0 && fy >= 0 && (fx as usize) < f.size.0 && (fy as usize) < f.size.1).then(|| f.pixels[fy as usize * f.size.0 + fx as usize])
+                        });
+                        let p = p.unwrap_or(0);
+                        rgb.extend([16, 8, 0].map(|s| ((p >> s & 0xFF) + desk * (255 - (p >> 24)) / 255).min(255) as u8));
+                    }
+                }
+                fs::write(Path::new(dir).join(format!("{name}_{dpi}.png")), png(w, h, &rgb))?;
+                println!("{name} {used:.2?}");
+            }
         }
     }
     Ok(())
@@ -145,7 +170,10 @@ fn show() -> Result<(), String> {
     // SAFETY: 還沒有建立視窗
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let mut overlay = Overlay::new().map_err(|e| e.to_string())?;
-    let scenes = [(3.0, Phase::Listening, "聆聽中"), (3.0, Phase::Transcribing(0.0), "辨識中"), (2.5, Phase::Message, "視窗已切換，文字已複製")];
+    // 先走一次順利輸入：聆聽、辨識、收起。再走一次出問題：聆聽、辨識、訊息、收起
+    let listen = Some((Phase::Listening, "聆聽中"));
+    let transcribe = Some((Phase::Transcribing, "辨識中"));
+    let scenes = [(3.0, listen), (2.0, transcribe), (1.0, None), (2.0, listen), (1.0, transcribe), (2.5, Some((Phase::Message, "沒有聽到聲音"))), (1.0, None)];
     let (mut worst, mut total, mut frames) = (Duration::ZERO, Duration::ZERO, 0);
     let mut play = |overlay: &mut Overlay, seconds: f32, speaking: bool| {
         let start = Instant::now();
@@ -162,12 +190,13 @@ fn show() -> Result<(), String> {
             thread::sleep(Duration::from_millis(15));
         }
     };
-    for (seconds, phase, label) in scenes {
-        overlay.show(phase, label);
-        play(&mut overlay, seconds, phase == Phase::Listening);
+    for (seconds, act) in scenes {
+        match act {
+            Some((phase, label)) => overlay.show(phase, label),
+            None => overlay.hide(),
+        }
+        play(&mut overlay, seconds, act == listen);
     }
-    overlay.hide();
-    play(&mut overlay, 1.0, false);
     println!("{frames} 格，平均 {:.2?}，最久 {worst:.2?}", total / frames);
     Ok(())
 }

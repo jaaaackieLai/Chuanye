@@ -2,7 +2,7 @@
 use std::time::Duration;
 use voice::{
     dictation::{Dictation, Recorded, World},
-    orb::Phase,
+    capsule::Phase,
     speech::Transcript,
 };
 

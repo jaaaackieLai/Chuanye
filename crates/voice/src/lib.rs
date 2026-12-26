@@ -3,10 +3,10 @@
 pub mod app;
 pub mod assets;
 pub mod audio;
+pub mod capsule;
 pub mod dictation;
 pub mod insert;
 pub mod keys;
-pub mod orb;
 pub mod overlay;
 pub mod speech;
 pub mod startup;

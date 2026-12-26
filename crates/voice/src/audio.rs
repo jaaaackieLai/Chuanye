@@ -38,7 +38,7 @@ pub fn audible(pcm: &[f32]) -> bool {
     pcm.len() >= SHORTEST && pcm.chunks(WINDOW).any(|w| rms(w) > SILENCE)
 }
 
-/// 把音量換成 0～1，光球用它決定大小：-50 dBFS 以下是 0，-14 dBFS 以上是 1
+/// 把音量換成 0～1，膠囊用它決定音柱的高度：-50 dBFS 以下是 0，-14 dBFS 以上是 1
 pub fn loudness(pcm: &[f32]) -> f32 {
     ((20.0 * rms(pcm).max(1e-6).log10() + 50.0) / 36.0).clamp(0.0, 1.0)
 }
