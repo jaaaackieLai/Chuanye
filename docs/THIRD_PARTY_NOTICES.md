@@ -31,7 +31,7 @@ Pierre Lison and Jörg Tiedemann (2016). [OpenSubtitles2016: Extracting Large Pa
 
 川頁的 `Chuanye-voice.gguf` 以 [Cohere Transcribe 2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) 為基礎，合併 LoRA 微調權重後轉成 GGUF Q8_0。模型檔標示 Apache-2.0，授權全文見下方。安裝檔不包含此權重。
 
-設定程式從 [川頁 1.0.0 的發布頁面](https://github.com/jaaaackieLai/MShitIME/releases/tag/v1.0.0)下載這個模型。
+設定程式從 [川頁 1.0.0 的發布頁面](https://github.com/jaaaackieLai/Chuanye/releases/tag/v1.0.0)下載這個模型。
 
 四句合成語音僅供相容性測試，無法代表真人聽寫準確率。
 
@@ -45,7 +45,7 @@ Pierre Lison and Jörg Tiedemann (2016). [OpenSubtitles2016: Extracting Large Pa
 
 | 名稱與來源 | 作者或權利人 | 授權 |
 |---|---|---|
-| [Chuanye-voice](https://github.com/jaaaackieLai/MShitIME/releases/tag/v1.0.0) | 基礎模型來自 Cohere，微調與量化方式見上節 | Apache-2.0 |
+| [Chuanye-voice](https://github.com/jaaaackieLai/Chuanye/releases/tag/v1.0.0) | 基礎模型來自 Cohere，微調與量化方式見上節 | Apache-2.0 |
 | [transcribe.cpp 0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0)，CPU/Vulkan 版本 | 2026 The transcribe.cpp authors | MIT |
 | [ggml](https://github.com/ggml-org/ggml) | 2023-2026 The ggml authors | MIT |
 | [miniz](https://github.com/richgel999/miniz) | 2013-2014 RAD Game Tools and Valve Software，2010-2014 Rich Geldreich and Tenacious Software LLC | MIT |

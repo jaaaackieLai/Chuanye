@@ -32,7 +32,7 @@ pub struct Asset<'a> {
 
 /// 發布附件裡的檔名只供解壓縮使用。聽寫只載入 path 指定的檔案。
 pub const MODEL: Asset = Asset {
-    url: "https://github.com/jaaaackieLai/MShitIME/releases/download/v1.0.0/Chuanye-Nano-Q8_0.zip",
+    url: "https://github.com/jaaaackieLai/Chuanye/releases/download/v1.0.0/Chuanye-Nano-Q8_0.zip",
     size: 527_810_444,
     sha256: "ee2fdef53c0221b038d6156cacc25fd7ce434863a4d0e5c9f71df2d0d3affe7d",
     path: "Chuanye-voice.gguf",

@@ -1,8 +1,9 @@
 <img src="docs/logo.svg" alt="" width="120">
 
-# 川頁
+# 川頁(Chuanye)
 
 **我教你順字怎麼寫拉一個川再一個頁**
+
 旨在打造一個順暢的注音輸入法，這才是專業的輸入法，微軟注音去旁邊罰站。
 
 <img src="docs/candidates.png" alt="展開後的候選窗，左邊是淺色主題，右邊是深色主題" width="640">
@@ -17,7 +18,7 @@
 
 適用 64 位元的 Windows 10（1809 以上）和 Windows 11。
 
-1. 到 [Releases](https://github.com/jaaaackieLai/MShitIME/releases) 下載最新的 `Chuanye-Setup-….exe`，然後執行它。
+1. 到 [Releases](https://github.com/jaaaackieLai/Chuanye/releases) 下載最新的 `Chuanye-Setup-….exe`，然後執行它。
 2. 安裝檔沒有數位簽章，所以 Windows 可能會跳出警告。確認檔案來自上面的網址，再按「其他資訊」→「仍要執行」。
 3. 按 `Win + 空白鍵` 切換到川頁。已經開著的程式要重新開啟。
 

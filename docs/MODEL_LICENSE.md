@@ -21,7 +21,7 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 分享模型時，可以使用下列文字。請依實際使用的模型和版本調整。
 
 > 川頁（MShitIME）1.0.0 模型，© 2026 Chuanye (MShitIME) contributors。
-> [原始專案](https://github.com/jaaaackieLai/MShitIME) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) · [第三方署名與授權](https://github.com/jaaaackieLai/MShitIME/blob/main/docs/THIRD_PARTY_NOTICES.md)
+> [原始專案](https://github.com/jaaaackieLai/Chuanye) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) · [第三方署名與授權](https://github.com/jaaaackieLai/Chuanye/blob/main/docs/THIRD_PARTY_NOTICES.md)
 
 授權允許商用、重製、分享和改作。分享時請保留適用的署名、權利聲明、授權連結、免責聲明和既有修改紀錄。若你修改模型，請說明修改內容。分享改作時，請依第 3 條採用相同或相容的授權。請勿額外限制他人行使條款授予的權利。
 
