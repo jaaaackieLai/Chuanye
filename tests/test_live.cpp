@@ -38,5 +38,12 @@ int wmain() {
   SetWindowTextW(E, L""); Send(VK_SHIFT); Pump(50); Type("ab"); EQ(Text(), L"ab"); Send(VK_SHIFT); Pump(50); Type("su3"); EQ(Text(), L"ab你"); Send(VK_RETURN);
   // 傳統 EDIT 不提供前文，所以沒有英文補字，Tab 留給應用程式
   SetWindowTextW(E, L""); Send(VK_SHIFT); Pump(50); Type("see you tomor"); Pump(100); Send(VK_TAB); EQ(Text(), L"see you tomor\t"); Send(VK_SHIFT); Pump(50);
+  // 停用左 Shift：右邊的 Shift 仍然切換，左邊的不切換。按鍵事件發生時，執行緒的按鍵狀態還沒更新，只有 lParam 分得出左右
+  { wchar_t home[MAX_PATH]; OK(GetEnvironmentVariableW(L"CHUANYE_HOME", home, MAX_PATH) > 0);
+    FILE* f = _wfopen((std::wstring(home) + L"\\config.ini").c_str(), L"w"); OK(f != nullptr); if (f) { fputs("[chuanye]\ndisable_left_shift=1\n", f); fclose(f); }
+    SetWindowTextW(E, L""); Type("su3"); Send(VK_RETURN); EQ(Text(), L"你");      // 第一個中文按鍵重新讀取設定
+    Send(VK_RSHIFT); Pump(50); Type("ab"); EQ(Text(), L"你ab");
+    Send(VK_LSHIFT); Pump(50); Type("cd"); EQ(Text(), L"你abcd");
+    Send(VK_RSHIFT); Pump(50); Type("su3"); EQ(Text(), L"你abcd你"); Send(VK_RETURN); }
   printf("%d checks, %d failures\n", checks, fails); return fails != 0;
 }
