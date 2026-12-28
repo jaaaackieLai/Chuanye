@@ -273,6 +273,20 @@ fn particle_after_xiang_depends_on_the_following_words() {
 }
 
 #[test]
+fn keep_zhang_as_a_classifier_and_recognize_chapters() {
+    let mut editor = Editor::new(&MODEL, None);
+    let mut cache = Cache::default();
+    for s in syls("ㄓㄤ ㄨㄟˊ ㄊㄧㄥˊ ㄈㄚˊ ㄉㄢ") {
+        type_one(&mut editor, None, &mut cache, s);
+        assert!(editor.preedit().starts_with('張'), "{}", editor.preedit());
+    }
+    assert_eq!(editor.preedit(), "張違停罰單");
+    assert_eq!(convert(None, "", "ㄉㄧˋ ㄧ ㄓㄤ"), "第一章");
+    assert_eq!(convert(None, "", "ㄓㄤ ㄐㄧㄝˊ"), "章節");
+    assert_eq!(convert(None, "", "ㄓㄤ ㄏㄨㄚˋ"), "彰化");
+}
+
+#[test]
 fn keep_correct_characters_when_typing_without_prior_text() {
     for (reading, text) in [
         ("ㄋㄧˇ ㄎㄜˇ ㄧˇ ㄗㄞˋ", "你可以再"),
