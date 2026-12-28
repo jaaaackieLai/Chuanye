@@ -157,6 +157,37 @@ fn registered_terms_survive_reranking() {
 }
 
 #[test]
+fn particle_accuracy_is_checked_per_character() {
+    let labels = ['的', '得', '地'];
+    let mut totals = [0; 3];
+    let mut correct = [0; 3];
+    for line in include_str!("../../../tests/phonetic-particles.tsv").lines().filter(|line| !line.starts_with('#')) {
+        let (text, reading) = line.split_once('\t').unwrap();
+        let mut positions = reading.split_whitespace().enumerate().filter(|(_, s)| *s == "ㄉㄜ˙");
+        let (at, _) = positions.next().unwrap();
+        assert!(positions.next().is_none(), "{text}");
+        let want = text.chars().nth(at).unwrap();
+        let index = labels.iter().position(|&c| c == want).unwrap();
+        let typed = convert(None, "", reading);
+        totals[index] += 1;
+        correct[index] += usize::from(typed.chars().nth(at) == Some(want));
+    }
+    assert_eq!(totals, [10, 10, 10]);
+    for (i, min) in [10, 8, 8].into_iter().enumerate() {
+        assert!(correct[i] >= min, "{}只選對 {} 句", labels[i], correct[i]);
+    }
+}
+
+#[test]
+fn particle_after_xiang_depends_on_the_following_words() {
+    assert_eq!(convert(None, "", "ㄋㄧˇ ㄒㄧㄤˇ ㄉㄜ˙ ㄊㄞˋ ㄉㄨㄛ ㄌㄜ˙"), "你想得太多了");
+    assert_eq!(
+        convert(None, "", "ㄕˋ ㄑㄧㄥˊ ㄇㄟˊ ㄧㄡˇ ㄋㄧˇ ㄒㄧㄤˇ ㄉㄜ˙ ㄋㄚˋ ㄇㄜ˙ ㄐㄧㄢˇ ㄉㄢ"),
+        "事情沒有你想的那麼簡單"
+    );
+}
+
+#[test]
 fn keep_correct_characters_when_typing_without_prior_text() {
     for (reading, text) in [
         ("ㄊㄚ ㄒㄧㄤˋ ㄊㄚ", "他像他"),
