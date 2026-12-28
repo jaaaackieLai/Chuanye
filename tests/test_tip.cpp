@@ -97,6 +97,10 @@ int wmain(int argc, wchar_t** argv) {
   SetWindowTextW(E, L""); OK(!Key(VK_TAB)); English("see you tomor"); EQ(Text(), L"see you tomor"); OK(ShownCandidate());
   { RECT h; GetWindowRect(ShownCandidate(), &h); POINTL p; SendMessageW(E, EM_POSFROMCHAR, (WPARAM)&p, 13); POINT q = {p.x, p.y}; ClientToScreen(E, &q); OK(abs(h.left - q.x) < 20 && h.top > q.y && h.top < q.y + 80); printf("hint rect %ld,%ld  caret %ld,%ld\n", h.left, h.top, q.x, q.y); }
   OK(Key(VK_TAB)); EQ(Text(), L"see you tomorrow"); Pump(50); OK(!ShownCandidate()); OK(!Key(VK_TAB)); English(" mornin"); OK(!ShownCandidate());
+  // 上下鍵只改變選取列。繼續打字後，Tab 採用新字首的第一個補字。
+  SetWindowTextW(E, L""); English("see you t"); OK(Key(VK_DOWN)); EQ(Text(), L"see you t"); OK(Key(VK_TAB)); EQ(Text(), L"see you tonight");
+  SetWindowTextW(E, L""); English("see you t"); OK(Key(VK_UP)); English("o"); OK(Key(VK_TAB)); EQ(Text(), L"see you tomorrow");
+  SetWindowTextW(E, L""); English("see you t"); OK(ShownCandidate()); OK(!Key(VK_DOWN, true)); OK(!ShownCandidate());
   SetWindowTextW(E, L""); English("Thank you very mu"); OK(ShownCandidate()); SendMessageW(E, EM_SETSEL, 5, 5); Pump(50); OK(!Key(VK_TAB)); OK(!ShownCandidate()); EQ(Text(), L"Thank you very mu");
   SetWindowTextW(E, L""); English("see you tomor"); OK(ShownCandidate()); SetWindowLongW(E, GWL_STYLE, GetWindowLongW(E, GWL_STYLE) | ES_PASSWORD); English("r"); OK(!ShownCandidate()); SetWindowLongW(E, GWL_STYLE, GetWindowLongW(E, GWL_STYLE) & ~ES_PASSWORD);
   SetWindowTextW(E, L""); English("see you tomor"); OK(ShownCandidate()); Key(VK_SHIFT, true); OK(!ShownCandidate()); Type("su3"); EQ(Text(), L"see you tomor你"); Key(VK_RETURN); OK(!Key(VK_TAB)); Pump(500);

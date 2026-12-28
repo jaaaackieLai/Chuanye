@@ -42,7 +42,7 @@ pub struct CandView {
     pub sel: usize,
     /// 全部候選的頁數，包含沒有顯示的
     pub pages: usize,
-    /// 補字窗的各列，第一列顯示 Tab
+    /// 補字窗的各列，選取列顯示 Tab
     pub hints: Vec<String>,
     /// None 跟隨系統；預覽時指定深淺色
     pub dark: Option<bool>,
@@ -430,10 +430,11 @@ impl State {
                 SelectObject(dc, f.small.0.into());
                 extent(dc, TAB).cx
             };
-            let key = rect(w - self.num_w - tab, top + px(2), w - self.num_w, top + self.row_h - px(2));
+            let key_y = top + v.sel as i32 * self.row_h;
+            let key = rect(w - self.num_w - tab, key_y + px(2), w - self.num_w, key_y + self.row_h - px(2));
             for (i, hint) in v.hints.iter().enumerate() {
                 let y = top + i as i32 * self.row_h;
-                let color = if i == 0 && v.hints.len() > 1 { fg } else { dim };
+                let color = if i == v.sel && v.hints.len() > 1 { fg } else { dim };
                 text(&f.main, color, rect(self.num_w, y, key.left - px(4), y + self.row_h), hint, DT_LEFT | DT_END_ELLIPSIS);
             }
             round(key, 4, lane, bg);

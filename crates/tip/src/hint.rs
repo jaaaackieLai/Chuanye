@@ -1,4 +1,4 @@
-//! 英文補字：在英文模式讀取前文、顯示補字窗、處理 Tab。
+//! 英文補字：在英文模式讀取前文、顯示補字窗、處理上下鍵和 Tab。
 //!
 //! 流程：字母鍵（不攔截）→ 應用程式插入字母 → `OnEndEdit` → 讀前文 → `Predictor` → 補字窗。
 //! 各應用程式的差異：
@@ -28,6 +28,7 @@ struct Current {
     ctx: ITfContext,
     before: String,
     answer: Completion,
+    sel: usize,
 }
 
 pub struct Hint {
@@ -126,7 +127,7 @@ impl Core {
         match VIRTUAL_KEY(w.0 as u16) {
             // 單獨按下時不影響打字。Esc 可能是要關閉對話框，所以不改變補字窗
             VK_ESCAPE | VK_CAPITAL | VK_CONTROL | VK_LCONTROL | VK_RCONTROL | VK_MENU | VK_LMENU | VK_RMENU => false,
-            VK_TAB if !combined && !key.shift => self.accept(press),
+            vk @ (VK_TAB | VK_UP | VK_DOWN) if !combined && !key.shift => self.hint_key(vk, press),
             VIRTUAL_KEY(0x41..=0x5A) | VK_OEM_7 | VK_BACK if !combined => {
                 if let Some(c) = c.filter(|c| self.hint_allowed(c)) {
                     // SAFETY: 沒有前置條件
@@ -199,7 +200,7 @@ impl Core {
     fn predicted(self: &Rc<Self>, ctx: ITfContext, before: String, answer: Option<Completion>) {
         let Some(answer) = answer else { return self.hint.hide() };
         let owner = window_of(&ctx);
-        self.hint.current.set(Current { ctx, before, answer });
+        self.hint.current.set(Current { ctx, before, answer, sel: 0 });
         if self.hint.win.visible() {
             self.draw_hint(owner);                           // 內容要立刻換成新的，因為使用者可能馬上按 Tab
         }
@@ -214,7 +215,7 @@ impl Core {
             } else {
                 answer.suffixes().map(|rest| format!("{}{rest}", answer.prefix)).collect()
             };
-            self.hint.win.show(owner, self.hint.rect.get(), CandView { hints, ..Default::default() }, pt);
+            self.hint.win.show(owner, self.hint.rect.get(), CandView { hints, sel: now.sel, ..Default::default() }, pt);
         }
     }
     /// 前文和預測時相同
@@ -254,10 +255,10 @@ impl Core {
         }
     }
 
-    /// 按 Tab：前文和預測時相同才補完，否則把 Tab 留給應用程式
-    fn accept(self: &Rc<Self>, press: bool) -> bool {
+    /// 上下鍵選取，Tab 補完。前文改變時把按鍵留給應用程式。
+    fn hint_key(self: &Rc<Self>, vk: VIRTUAL_KEY, press: bool) -> bool {
         self.hint.typed.set(None);
-        let Some(now) = self.hint.current.get().filter(|_| self.hint.win.visible()) else {
+        let Some(mut now) = self.hint.current.get().filter(|n| self.hint.win.visible() && (vk == VK_TAB || !n.answer.alternatives.is_empty())) else {
             self.hint.hide();
             return false;
         };
@@ -271,23 +272,33 @@ impl Core {
             self.hint.hide();
             return false;
         }
-        if press {
-            self.complete(now, 0);
+        if !press {
+            return true;
+        }
+        if vk == VK_TAB {
+            self.complete(now);
+        } else {
+            let count = 1 + now.answer.alternatives.len();
+            now.sel = if vk == VK_UP { (now.sel + count - 1) % count } else { (now.sel + 1) % count };
+            let owner = window_of(&now.ctx);
+            self.hint.current.set(now);
+            self.draw_hint(owner);
         }
         true
     }
     pub(super) fn click_hint(self: &Rc<Self>, index: usize) {
-        if let Some(now) = self.hint.current.get().filter(|_| self.hint.win.visible()) {
+        if let Some(mut now) = self.hint.current.get().filter(|_| self.hint.win.visible()) {
             self.hint.typed.set(None);
-            self.complete(now, index);
+            now.sel = index;
+            self.complete(now);
         }
     }
-    fn complete(self: &Rc<Self>, now: Current, index: usize) {
+    fn complete(self: &Rc<Self>, now: Current) {
         self.hint.hide();
         let c = now.ctx.clone();
         _ = self.session(&c, TF_ES_READWRITE, move |core, ec| {
             // TSF 可能延後執行，所以寫入前再確認一次
-            if let Some(rest) = now.answer.suffixes().nth(index) && core.unchanged(ec, &now) {
+            if let Some(rest) = now.answer.suffixes().nth(now.sel) && core.unchanged(ec, &now) {
                 core.apply(ec, &now.ctx, rest)?;
             }
             Ok(())

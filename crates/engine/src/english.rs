@@ -23,7 +23,7 @@ const MAX_CHOICES: usize = 3;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Completion {
     pub prefix: String,
-    /// Tab 採用的補字。每一列只插入剩下的字母，大小寫已配合字首。
+    /// 預設的補字。每一列只插入剩下的字母，大小寫已配合字首。
     pub rest: String,
     pub alternatives: Vec<String>,
 }

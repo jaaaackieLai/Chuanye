@@ -590,6 +590,43 @@ fn late_replies_are_ignored() {
     assert_eq!(PANICS.get(), 0);
 }
 
+#[test]
+fn arrows_belong_to_the_application_without_multiple_hints() {
+    for key in [VK_UP, VK_DOWN] {
+        let f = Fixture::english();
+        assert!(!f.test_key(key) && !f.key(key).unwrap().as_bool());
+        f.type_english("see you tomor");
+        assert!(f.hinted());
+        assert!(!f.test_key(key) && !f.key(key).unwrap().as_bool());
+        assert!(!f.hinted());
+        f.close();
+    }
+    assert_eq!(PANICS.get(), 0);
+}
+
+#[test]
+fn arrows_select_a_hint_and_tab_completes_it() {
+    for (keys, word) in [
+        (&[VK_DOWN][..], "tonight"),
+        (&[VK_UP][..], "there"),
+        (&[VK_DOWN, VK_UP][..], "tomorrow"),
+        (&[VK_UP, VK_DOWN][..], "tomorrow"),
+    ] {
+        let f = Fixture::english();
+        f.type_english("see you t");
+        assert!(f.hinted());
+        for &key in keys {
+            assert!(f.test_key(key) && f.key(key).unwrap().as_bool());
+            assert_eq!(f.text(), "see you t");
+        }
+        assert!(f.test_key(VK_TAB) && f.key(VK_TAB).unwrap().as_bool());
+        assert_eq!(f.text(), format!("see you {word}"));
+        assert!(!f.hinted());
+        f.close();
+    }
+    assert_eq!(PANICS.get(), 0);
+}
+
 /// 相同的第一個字母，Tab 採用第一列，滑鼠則能直接選其他列。
 #[test]
 fn prefix_choices_use_the_clicked_row_or_tab() {
