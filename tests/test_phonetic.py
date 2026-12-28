@@ -52,9 +52,9 @@ class Evaluation(unittest.TestCase):
 
     def test_term_training_alternatives_share_a_reading_including_tone(self):
         from lexicon import base_dictionary
-        from train_term_context import PATTERNS
+        from train_term_context import CONTRAST, PATTERNS
         dictionary = base_dictionary()
-        for line in PATTERNS.strip().splitlines():
+        for line in PATTERNS.strip().splitlines() + CONTRAST.strip().splitlines():
             _, _, good, alternatives, _ = line.split("|")
             for other in alternatives.split():
                 for a, b in zip(good, other, strict=True):

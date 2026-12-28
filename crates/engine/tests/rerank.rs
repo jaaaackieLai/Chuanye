@@ -164,7 +164,8 @@ fn homophone_errors_and_changes_stay_within_budget() {
     for (name, data, max_errors, max_bad) in [
         ("開發", include_str!("../../../tests/phonetic-homophones.tsv"), 0, 0),
         ("新語境", include_str!("../../../tests/phonetic-transfer.tsv"), 9, 2),
-        ("新增詞對照", include_str!("../../../tests/phonetic-term-transfer.tsv"), 6, 4),
+        ("新增詞對照", include_str!("../../../tests/phonetic-term-transfer.tsv"), 5, 4),
+        ("同音語境", include_str!("../../../tests/phonetic-contrast.tsv"), 6, 4),
         ("日常", include_str!("../../../tests/phonetic-everyday.tsv"), 1, 0),
     ] {
         let (mut errors, mut bad) = (0, 0);
@@ -240,6 +241,8 @@ fn keep_correct_characters_when_typing_without_prior_text() {
 #[test]
 fn homophones_follow_the_sentence() {
     for (reading, text) in [
+        ("ㄋㄧˇ ㄇㄣ˙ ㄓㄜˋ ㄗㄨˇ ㄒㄧㄢ ㄅㄠˋ ㄍㄠˋ", "你們這組先報告"),
+        ("ㄨㄛˇ ㄧㄝˇ ㄌㄞˊ ㄌㄧㄡˊ ㄧㄡˇ ㄎㄢˋ", "我也來留友看"),
         ("ㄕㄢ ㄔㄥˊ ㄧˇ ㄇㄟˇ ㄕˊ ㄨㄣˊ ㄇㄧㄥˊ", "山城以美食聞名"),
         ("ㄏㄜˊ ㄌㄧㄡˊ ㄩㄣˋ ㄩˋ ㄌㄜ˙ ㄨㄣˊ ㄇㄧㄥˊ", "河流孕育了文明"),
         ("ㄑㄧㄥˇ ㄓ ㄔˊ ㄐㄧㄢˇ ㄙㄨˋ", "請支持減塑"),

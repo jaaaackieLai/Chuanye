@@ -1,4 +1,5 @@
 """微調字級模型在專有名詞及同音普通詞之間的分數差。"""
+import argparse
 from copy import deepcopy
 from itertools import product
 import math
@@ -24,11 +25,20 @@ PATTERNS = """
 """
 
 
-def pairs():
+# 「祖先」和「組先」的斷詞，以及社群用語「留友看」和一般用語「留有」。
+CONTRAST = """
+祖|第一 第二 第五 下一 最後一 換另外一 請那 這一 前面那 後面那 學生那 女生那 左邊那 我那 你那 工作小 實驗 研究 對照 評審 攝影|組先|祖先|_ 來 做 答 開始 上台 出發 討論 練習 發表 回去 進場
+祖|我的 我們的 古代的 最早的 人類的 鳥類的 共同的 台灣人的 動物的 歷代 追溯 敬拜 祭祀 感恩 懷念 家族的 他們的|祖先|組先|_ 留下 的 來自 在哪裡 有關
+友|這串留言 網友打出 有人跟著 我先去 記得來 跟風打 路過來 底下全是 鄉民一起 推文都說 粉絲紛紛 我想在這裡 只好先 跟著喊 評論區全在 一堆人在喊 開始洗版 跟我一起 這邊也要 這篇我先|留友看|留有看|_ 啊 囉 等更新 求後續 一起看
+友|這間房間 他的身上 他們仍然 公司還 他家至今 電腦中 我這裡還 家中 桌面 還好有 櫃台 希望能 門口 幸好現場 屋裡是否 那裡可能 現場還|留有|留友|空位 線索 衣物 氣味 指紋 訊息 足跡 影像 傷痕 票根
+"""
+
+
+def pairs(patterns=PATTERNS):
     held = held_out([*ROOT.glob("tests/phonetic-*.tsv"), *ROOT.glob("tests/articles/stream-*.tsv")])
     held.update(s[:i] for s in list(held) for i in range(4, len(s)))
     result = {}
-    for line in PATTERNS.strip().splitlines():
+    for line in patterns.strip().splitlines():
         focus, left, good, other, right = line.split("|")
         for a, b, c in product(left.split(), other.split(), right.split()):
             x = a + good + c.strip("_")
@@ -71,21 +81,29 @@ def tune(teacher, cid, data, letters, steps, rate, gap, discount):
     return indices, weight.detach()[indices]
 
 
-def train():
+def train(contrast=False):
     torch.set_num_threads(2)
-    teacher, chars, _ = restore(OUT/"homophones-100.pt")
+    if contrast:
+        source, target = "term-context.pt", "term-contrast.pt"
+        configs = [("祖", 100, .001, 7., 1.), ("友", 80, .00045, 2., 1.)]
+    else:
+        source, target = "homophones-100.pt", "term-context.pt"
+        configs = [("昊友", 60, .0003, 2., 1.), ("貸", 320, .0012, 8., .3)]
+    teacher, chars, _ = restore(OUT/source)
     teacher.requires_grad_(False).eval().cuda()
     cid = char_ids(chars)
     model = deepcopy(teacher)
-    data = pairs()
+    data = pairs(CONTRAST if contrast else PATTERNS)
     # 兩組從同一份權重開始，避免修改一組時影響另一組的基準分數。
-    for cfg in [("昊友", 60, .0003, 2., 1.), ("貸", 320, .0012, 8., .3)]:
+    for cfg in configs:
         indices, rows = tune(teacher, cid, data, *cfg)
         model.emb.weight[indices] = rows
-    path = OUT/"term-context.pt"
-    model.save(path, chars, 380)
+    path = OUT/target
+    model.save(path, chars, sum(cfg[1] for cfg in configs))
     export(path, path.with_suffix(".bin"))
 
 
 if __name__ == "__main__":
-    train()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--contrast", action="store_true", help="接續 term-context.pt 微調「祖、友」，輸出 term-contrast.pt")
+    train(parser.parse_args().contrast)
