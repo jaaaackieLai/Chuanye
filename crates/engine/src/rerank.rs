@@ -451,10 +451,7 @@ impl Matrix {
         let outputs = out.len() / rows;
         for (b, block) in self.data.chunks_exact(groups * GROUP_BYTES).enumerate() {
             let bias = bias.get(b * LANES..).and_then(|b| b.first_chunk::<LANES>()).unwrap_or(&[0.0; LANES]);
-            for r in 0..rows {
-                let at = r * outputs + b * LANES;
-                simd::block(block, &input.values[r * self.inputs..][..self.inputs], &input.groups[r * groups..][..groups], bias, &mut out[at..at + LANES]);
-            }
+            simd::blocks(block, &input.values, &input.groups, bias, &mut out[b * LANES..], outputs);
         }
     }
 
@@ -541,6 +538,45 @@ mod simd {
         _mm256_mul_ps(p, _mm256_castsi256_ps(power))
     }
 
+    /// 共用解開的 4 位元權重，分別累加 N 列輸入與 8 個輸出的內積。
+    #[inline]
+    #[target_feature(enable = "avx2,fma,f16c")]
+    fn tile<const N: usize>(weights: &[[u8; GROUP_BYTES]], inputs: &[[i8; GROUP]], scales: &[(f32, i32)], bias: &[f32; LANES], out: &mut [f32], stride: usize) {
+        let width = weights.len();
+        let (low, ones) = (_mm256_set1_epi8(15), _mm256_set1_epi16(1));
+        let mut sums = [load(bias); N];
+        for (j, g) in weights.iter().enumerate() {
+            let mut totals = [_mm256_setzero_si256(); N];
+            for m in 0..GROUP / 8 {
+                // SAFETY: g 有 16 bytes 的縮放，後面是 4 段各 32 bytes 的權重。
+                let w = unsafe { _mm256_loadu_si256(g.as_ptr().add(2 * LANES + 32 * m).cast()) };
+                let high = _mm256_and_si256(_mm256_srli_epi16::<4>(w), low);
+                let lo = _mm256_and_si256(w, low);
+                for r in 0..N {
+                    let x = &inputs[r * width + j];
+                    // SAFETY: x 有 32 bytes，m 為 0 到 3。
+                    let (a, b) = unsafe {
+                        let p = x.as_ptr().add(8 * m).cast::<i32>();
+                        (p.read_unaligned(), p.add(1).read_unaligned())
+                    };
+                    // 每次最多 15×127×2，加 8 次不會超過 i16。
+                    totals[r] = _mm256_add_epi16(totals[r], _mm256_maddubs_epi16(lo, _mm256_set1_epi32(a)));
+                    totals[r] = _mm256_add_epi16(totals[r], _mm256_maddubs_epi16(high, _mm256_set1_epi32(b)));
+                }
+            }
+            // SAFETY: g 的開頭是 16 bytes 的縮放。
+            let weight = _mm256_cvtph_ps(unsafe { _mm_loadu_si128(g.as_ptr().cast()) });
+            for r in 0..N {
+                let (scale, shift) = scales[r * width + j];
+                let total = _mm256_sub_epi32(_mm256_madd_epi16(totals[r], ones), _mm256_set1_epi32(shift));
+                sums[r] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(total), _mm256_mul_ps(weight, _mm256_set1_ps(scale)), sums[r]);
+            }
+        }
+        for (r, value) in sums.into_iter().enumerate() {
+            store(out[r * stride..].first_chunk_mut().unwrap(), value);
+        }
+    }
+
     avx2! {
         /// 四個相鄰輸入對八個輸出，權重和輸入皆為 -127..127。
         pub fn linear8(w: &[u8], input: &[i8], out: &mut [f32], scale: f32) {
@@ -605,8 +641,14 @@ mod simd {
         }
 
         pub fn log_sum_exp(x: &[f32]) -> f32 {
-            let top = x.iter().fold(f32::MIN, |a, &b| a.max(b));
             let (chunks, rest) = x.as_chunks();
+            let mut peak = _mm256_set1_ps(f32::MIN);
+            for row in chunks {
+                peak = _mm256_max_ps(load(row), peak);
+            }
+            let mut lanes = [0.; LANES];
+            store(&mut lanes, peak);
+            let top = lanes.iter().chain(rest).copied().fold(f32::MIN, f32::max);
             let mut s = _mm256_setzero_ps();
             for x in chunks {
                 s = _mm256_add_ps(s, exp(_mm256_sub_ps(load(x), _mm256_set1_ps(top))));
@@ -630,31 +672,93 @@ mod simd {
             }
         }
 
-        /// 一列輸入和 8 個輸出的內積。block 每組一段，見模型檔的格式
-        pub fn block(block: &[u8], x: &[i8], groups: &[(f32, i32)], bias: &[f32; LANES], out: &mut [f32]) {
-            let (low, ones) = (_mm256_set1_epi8(15), _mm256_set1_epi16(1));
-            let mut acc = load(bias);
-            let blocks = block.as_chunks::<GROUP_BYTES>().0;
-            for ((g, x), &(scale, shift)) in blocks.iter().zip(x.as_chunks::<GROUP>().0).zip(groups) {
-                let mut total = _mm256_setzero_si256();
-                for m in 0..GROUP / 8 {
-                    // SAFETY: g 的長度是 16 + 4×32，x 是 32
-                    let (w, a, b) = unsafe {
-                        let x = x.as_ptr().add(8 * m).cast::<i32>();
-                        (_mm256_loadu_si256(g.as_ptr().add(2 * LANES + 32 * m).cast()), x.read_unaligned(), x.add(1).read_unaligned())
-                    };
-                    let high = _mm256_and_si256(_mm256_srli_epi16::<4>(w), low);
-                    // 每次最多 15×127×2，加 8 次不會超過 i16
-                    total = _mm256_add_epi16(total, _mm256_maddubs_epi16(_mm256_and_si256(w, low), _mm256_set1_epi32(a)));
-                    total = _mm256_add_epi16(total, _mm256_maddubs_epi16(high, _mm256_set1_epi32(b)));
-                }
-                let total = _mm256_sub_epi32(_mm256_madd_epi16(total, ones), _mm256_set1_epi32(shift));
-                // SAFETY: g 的開頭是 16 bytes 的縮放
-                let weight = _mm256_cvtph_ps(unsafe { _mm_loadu_si128(g.as_ptr().cast()) });
-                acc = _mm256_fmadd_ps(_mm256_cvtepi32_ps(total), _mm256_mul_ps(weight, _mm256_set1_ps(scale)), acc);
+        pub fn blocks(block: &[u8], x: &[i8], groups: &[(f32, i32)], bias: &[f32; LANES], out: &mut [f32], stride: usize) {
+            // 一次處理 3 列。剩餘的 1 或 2 列各自計算，不需要補零。
+            const BATCH: usize = 3;
+            let weights = block.as_chunks::<GROUP_BYTES>().0;
+            let width = weights.len();
+            let inputs = x.as_chunks::<GROUP>().0;
+            let rows = inputs.len() / width;
+            let mut first = 0;
+            while first + BATCH <= rows {
+                tile::<BATCH>(weights, &inputs[first * width..], &groups[first * width..], bias, &mut out[first * stride..], stride);
+                first += BATCH;
             }
-            if let Some(out) = out.first_chunk_mut() {
-                store(out, acc);
+            for i in first..rows {
+                tile::<1>(weights, &inputs[i * width..], &groups[i * width..], bias, &mut out[i * stride..], stride);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batched_dot_matches_unpacked_weights_including_partial_batches() {
+        if !simd::available() {
+            return;
+        }
+        const WIDTH: usize = GROUP * 2;
+        const STRIDE: usize = LANES * 2;
+        static PACKED: [u8; GROUP_BYTES * 2] = {
+            let mut data = [255; GROUP_BYTES * 2];
+            let mut i = 0;
+            while i < LANES {
+                data[2 * i] = 0;
+                data[2 * i + 1] = 0x3c; // 1
+                data[GROUP_BYTES + 2 * i] = 0;
+                data[GROUP_BYTES + 2 * i + 1] = 0x38; // 0.5
+                i += 1;
+            }
+            i = GROUP_BYTES + 2 * LANES;
+            while i < data.len() {
+                data[i] = (i * 37) as u8;
+                i += 1;
+            }
+            data
+        };
+        let matrix = Matrix { inputs: WIDTH, data: &PACKED };
+        let bias = std::array::from_fn(|i| i as f32);
+        for rows in 1..=8 {
+            let x: Vec<f32> = (0..rows * WIDTH).map(|i| match i / WIDTH {
+                0 => 127.,
+                1 => -127.,
+                r => ((i * 23 % 255) as f32 - 127.) * r as f32,
+            }).collect();
+            let mut input = Input::default();
+            simd::quantize(&x, &mut input);
+            let mut out = vec![42.; rows * STRIDE];
+            simd::blocks(&PACKED, &input.values, &input.groups, &bias, &mut out, STRIDE);
+            for (r, row) in out.chunks_exact(STRIDE).enumerate() {
+                assert_eq!(&row[LANES..], &[42.; LANES]);
+                for lane in 0..LANES {
+                    let mut weights = [0.; WIDTH];
+                    matrix.row(lane, &mut weights);
+                    let mut expected = bias[lane];
+                    for (j, w) in weights.chunks_exact(GROUP).enumerate() {
+                        let g = r * (WIDTH / GROUP) + j;
+                        let dot: f32 = w.iter().zip(&input.values[g * GROUP..]).map(|(a, &b)| a * b as f32).sum();
+                        expected = dot.mul_add(input.groups[g].0, expected);
+                    }
+                    assert_eq!(row[lane], expected, "rows={rows} row={r} lane={lane}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn log_sum_exp_includes_the_last_partial_vector() {
+        if !simd::available() {
+            return;
+        }
+        for len in [1, 7, 8, 9, 63, 8192] {
+            for peak in [0, len - 1] {
+                let mut x = vec![-103.; len];
+                x[peak] = -100.;
+                let expected = -100. + (1. + (len - 1) as f64 * (-3f64).exp()).ln();
+                assert!((simd::log_sum_exp(&x) as f64 - expected).abs() < 1e-5);
             }
         }
     }
