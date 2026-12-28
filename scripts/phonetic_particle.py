@@ -4,7 +4,7 @@ import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
-from phonetic import OUT, corpus, vocab
+from phonetic import OUT, corpus, vocab as read_vocab
 from phonetic_data import SOURCES, WEB, EXTRA
 
 LABELS = "的得地"
@@ -72,7 +72,7 @@ def sources(vocab, names):
 def train():
     torch.manual_seed(126)
     torch.set_num_threads(3)
-    vocab = vocab()
+    vocab = read_vocab()
     train = sources(vocab, WEB+[SOURCES[2]])
     dev = sources(vocab, EXTRA[:1])
     model = Particle(vocab["sounds"]).cuda()

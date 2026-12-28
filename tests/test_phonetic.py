@@ -8,6 +8,20 @@ from phonetic import cases
 
 
 class Evaluation(unittest.TestCase):
+    def test_training_commands_report_missing_vocabulary(self):
+        import tempfile
+        from unittest.mock import patch
+        import phonetic
+        from phonetic_domain import generate
+        from phonetic_particle import train
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(phonetic, "OUT", Path(tmp)):
+            for command in (generate, train):
+                with self.subTest(command=command.__module__):
+                    with self.assertRaises(FileNotFoundError) as error:
+                        command()
+                    self.assertEqual(Path(error.exception.filename), Path(tmp) / "vocab.json")
+
     def test_extra_training_pairs_exclude_reference_sentences(self):
         from phonetic_usage import prepare
         examples = [("朋友玩得真好", "朋友玩的真好"), ("走得有點慢", "走的有點慢"),

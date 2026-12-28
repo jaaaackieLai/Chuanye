@@ -3,7 +3,7 @@ from collections import defaultdict
 from random import Random
 import ahocorasick
 import numpy as np
-from phonetic import OUT, dataset, corpus, vocab
+from phonetic import OUT, dataset, corpus, vocab as read_vocab
 from phonetic_data import SOURCES, WEB, EXTRA
 from phonetic_usage import prepare
 
@@ -119,7 +119,7 @@ GROUPS = """
 一首 一手
 """
 def generate():
-    vocab = vocab()
+    vocab = read_vocab()
     readings = defaultdict(set)
     for c, sid in vocab['tokens']:
         readings[vocab['chars'][c]].add(sid)
