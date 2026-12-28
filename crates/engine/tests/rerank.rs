@@ -122,10 +122,49 @@ fn taiwan_terms_have_readings_and_survive_typing() {
 }
 
 #[test]
+fn taiwan_terms_are_ready_before_the_following_syllable() {
+    let terms = include_str!("../../../tests/phonetic-terms.tsv");
+    let sentences = include_str!("../../../tests/phonetic-terms-context.tsv");
+    assert_eq!(terms.lines().count(), sentences.lines().count());
+    let mut late = vec![];
+    for (term, sentence) in terms.lines().zip(sentences.lines()) {
+        let (word, sound) = term.split_once('\t').unwrap();
+        let (text, reading) = sentence.split_once('\t').unwrap();
+        let start = text.split_once(word).unwrap().0.chars().count();
+        let end = start + word.chars().count();
+        let syllables = syls(reading);
+        assert_eq!(syllables[start..end], syls(sound), "{text}");
+        let mut editor = Editor::new(&MODEL, None);
+        let mut cache = Cache::default();
+        for (i, syllable) in syllables.into_iter().enumerate() {
+            type_one(&mut editor, None, &mut cache, syllable);
+            if i + 1 == end && !editor.preedit().ends_with(word) {
+                late.push(word);
+            }
+        }
+        assert_eq!(editor.preedit(), text);
+    }
+    assert!(late.is_empty(), "{late:?}");
+}
+
+#[test]
+fn the_loan_pun_does_not_replace_family_generations() {
+    for (reading, text) in [
+        ("ㄊㄚ ㄇㄣ˙ ㄐㄧㄚ ㄌㄧㄡˋ ㄉㄞˋ ㄊㄨㄥˊ ㄊㄤˊ", "他們家六代同堂"),
+        ("ㄓㄜˋ ㄨㄟˋ ㄌㄠˇ ㄋㄞˇ ㄋㄞ˙ ㄌㄧㄡˋ ㄉㄞˋ ㄊㄨㄥˊ ㄊㄤˊ", "這位老奶奶六代同堂"),
+        ("ㄑㄧㄣ ㄑㄧ ㄋㄢˊ ㄉㄜˊ ㄌㄧㄡˋ ㄉㄞˋ ㄊㄨㄥˊ ㄊㄤˊ", "親戚難得六代同堂"),
+        ("ㄍㄨㄛˋ ㄋㄧㄢˊ ㄆㄞ ㄌㄜ˙ ㄌㄧㄡˋ ㄉㄞˋ ㄊㄨㄥˊ ㄊㄤˊ ㄉㄜ˙ ㄏㄜˊ ㄓㄠˋ", "過年拍了六代同堂的合照"),
+    ] {
+        assert_eq!(convert(None, "", reading), text);
+    }
+}
+
+#[test]
 fn homophone_errors_and_changes_stay_within_budget() {
     for (name, data, max_errors, max_bad) in [
         ("開發", include_str!("../../../tests/phonetic-homophones.tsv"), 0, 0),
         ("新語境", include_str!("../../../tests/phonetic-transfer.tsv"), 9, 2),
+        ("新增詞對照", include_str!("../../../tests/phonetic-term-transfer.tsv"), 6, 4),
         ("日常", include_str!("../../../tests/phonetic-everyday.tsv"), 1, 0),
     ] {
         let (mut errors, mut bad) = (0, 0);

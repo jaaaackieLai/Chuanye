@@ -8,6 +8,18 @@ from phonetic import cases
 
 
 class Evaluation(unittest.TestCase):
+    def test_term_training_alternatives_share_a_reading_including_tone(self):
+        from lexicon import base_dictionary
+        from train_term_context import PATTERNS
+        dictionary = base_dictionary()
+        for line in PATTERNS.strip().splitlines():
+            _, _, good, alternatives, _ = line.split("|")
+            for other in alternatives.split():
+                for a, b in zip(good, other, strict=True):
+                    if a != b:
+                        self.assertTrue(set(dictionary.readings_of(a)).intersection(dictionary.readings_of(b)),
+                                        f"{good} / {other}")
+
     def test_split_and_whole_input_count_as_one_source(self):
         from phonetic_report import by_source
         data = list(cases(["他再來\tㄊㄚ ㄗㄞˋ ㄌㄞˊ", "再來\tㄗㄞˋ ㄌㄞˊ\t他", "再來\tㄗㄞˋ ㄌㄞˊ\t我"]))
