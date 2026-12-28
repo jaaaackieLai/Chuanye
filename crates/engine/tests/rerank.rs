@@ -124,13 +124,16 @@ fn taiwan_terms_have_readings_and_survive_typing() {
 #[test]
 fn homophone_errors_and_changes_stay_within_budget() {
     for (name, data, max_errors, max_bad) in [
-        ("開發", include_str!("../../../tests/phonetic-homophones.tsv"), 1, 1),
+        ("開發", include_str!("../../../tests/phonetic-homophones.tsv"), 0, 0),
         ("新語境", include_str!("../../../tests/phonetic-transfer.tsv"), 9, 2),
+        ("日常", include_str!("../../../tests/phonetic-everyday.tsv"), 1, 0),
     ] {
         let (mut errors, mut bad) = (0, 0);
         for line in data.lines().filter(|line| !line.starts_with('#')) {
             let (text, reading) = line.split_once('\t').unwrap();
+            let (reading, before) = reading.split_once('\t').unwrap_or((reading, ""));
             let mut editor = Editor::new(&MODEL, None);
+            editor.set_before(before);
             let mut cache = Cache::default();
             let mut previous = String::new();
             for syllable in syls(reading) {
@@ -151,6 +154,17 @@ fn homophone_errors_and_changes_stay_within_budget() {
 #[test]
 fn registered_terms_survive_reranking() {
     assert_eq!(convert(None, "", "ㄧㄢˋ ㄓㄥˋ ㄐㄧˊ"), "驗證集");
+}
+
+#[test]
+fn keep_correct_characters_when_typing_without_prior_text() {
+    for (reading, text) in [
+        ("ㄊㄚ ㄒㄧㄤˋ ㄊㄚ", "他像他"),
+        ("ㄚ ㄍㄨㄥ ㄅㄚˇ ㄇㄧㄢˋ ㄓㄨˇ ㄧ ㄓㄨˇ", "阿公把麵煮一煮"),
+        ("ㄒㄧㄣ ㄊㄨㄥˊ ㄕˋ ㄏㄣˇ ㄎㄨㄞˋ ㄐㄧㄡˋ ㄕㄨˊ ㄒㄧ ㄏㄨㄢˊ ㄐㄧㄥˋ", "新同事很快就熟悉環境"),
+    ] {
+        assert_eq!(convert(None, "", reading), text);
+    }
 }
 
 #[test]

@@ -58,6 +58,7 @@ def train(args):
     model.cuda()
     cid = char_ids(chars)
     held = held_out([ROOT / "tests/phonetic-homophones.tsv", ROOT / "tests/phonetic-transfer.tsv",
+                     ROOT / "tests/phonetic-everyday.tsv",
                      *(ROOT / "tests/articles").glob("stream-*.tsv")])
     pairs = [a + "\t" + b for a, b in drills()
              if a.translate(NORMAL) not in held and b.translate(NORMAL) not in held]

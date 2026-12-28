@@ -375,9 +375,12 @@ impl Phonetic {
                 (_, false) => 6.,
             }
         };
+        // 沒有前文時，在搜尋階段多採用注音模型的分數，並提高改字代價。
+        // 最後評分只補足差額，讓注音模型的總權重維持 0.805。
+        let (search_weight, change_cost) = if job.before.is_empty() { (0.70, 2.15) } else { (0.50, 2.0) };
         let search = |start: usize, text: &[char], word: u32| {
             let mut value =
-                text.iter().enumerate().filter_map(|(j, &c)| (start + j).checked_sub(offset).map(|i| phone(i, c))).sum::<f32>() * 0.5;
+                text.iter().enumerate().filter_map(|(j, &c)| (start + j).checked_sub(offset).map(|i| phone(i, c))).sum::<f32>() * search_weight;
             if text.len() >= 2 && start >= offset && dec.model.registered(word) {
                 value += bonus(start, text.len()) * 0.4;
             }
@@ -401,14 +404,14 @@ impl Phonetic {
                 }
                 for (j, &ch) in text.iter().enumerate() {
                     let prior = dec.model.find(&[job.cells[j].syl], &[ch]).map_or(-14., |id| dec.model.uni(id).max(-14.));
-                    score += (0.805 - 0.5) * phone(j, ch) - 0.805 * 0.661 * prior;
+                    score += (0.805 - search_weight) * phone(j, ch) - 0.805 * 0.661 * prior;
                 }
                 // 只在重排時增加改字代價，避免在搜尋前 16 句時丟掉必要修正。
                 if i == 0 {
                     score += 0.5;
                 }
                 let changes = text.iter().zip(&job.cells).filter(|(ch, c)| c.hold > 0. && c.shown.is_some_and(|v| v != **ch)).count();
-                score -= 2.0 * changes as f32;
+                score -= change_cost * changes as f32;
                 (i, score)
             })
             .reduce(|a, b| if a.1 < b.1 { b } else { a })?
