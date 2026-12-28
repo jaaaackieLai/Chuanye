@@ -96,33 +96,47 @@ def features(model, pools, sounds, seed, paired):
     return {s: tuple(torch.cat(a) for a in zip(*rows, strict=True)) for s, rows in data.items()}
 
 
-def paired_loss(z, base, prev_z, prev_base, target, last, active):
+def paired_loss(z, base, prev_z, prev_base, target, last, active, *, boost=.5, keep=1., penalty=4.):
     # 前一步還沒有最後一個音節。它不參與前一步的損失。
     correct = (prev_base.argmax(-1) == target) & ~last
     now_right = base.argmax(-1) == target
     was = prev_base.softmax(-1).gather(1, target[:, None]).squeeze(1)
     now = base.softmax(-1).gather(1, target[:, None]).squeeze(1)
     # 原模型前一步選對，但多輸入一個音節後降低正解分數時，加重這筆損失。
-    weight = (1. + .5*last.float()) * (.5 + .5*active)
+    weight = (1. + boost*last.float()) * (.5 + .5*active)
     weight *= 1. + 8.*correct*(was-now).clamp_min(0)
     ce = F.cross_entropy(z, target, reduction="none")
     prev_ce = F.cross_entropy(prev_z, target, reduction="none")
     kl = F.kl_div(z.log_softmax(-1), base.softmax(-1), reduction="none").sum(-1)
     prev_kl = F.kl_div(prev_z.log_softmax(-1), prev_base.softmax(-1), reduction="none").sum(-1)
     preserve = (correct*prev_ce + now_right*ce)*.5
-    dist = (kl + .5*prev_kl*(~last) + .125*preserve) * (1. + (now_right & last))
-    return (ce*weight).sum()/weight.sum().clamp_min(1) + 4.*dist.mean()
+    dist = (kl + .5*prev_kl*(~last) + .125*keep*preserve) * (1. + keep*(now_right & last))
+    return (ce*weight).sum()/weight.sum().clamp_min(1) + penalty*dist.mean()
 
 
-def tune(model, features, sound, chars, seed, penalty=None):
+def tune(model, features, sound, chars, seed, penalty=None, *, hard_sounds=None):
     h, y, last, *previous = features
     sounds, steps, rate = (PAIRED_SOUNDS, 340, .00075) if previous else (SOUNDS, 180, .001)
+    if hard_sounds:
+        sounds, steps, rate = hard_sounds, 160, .0005
     table = model.table[model.sid[sound]]
     ids = torch.tensor([model.cid[c] for c in chars], device="cuda")
     active = torch.isin(table, ids)
     if active.sum().item() != len(chars):
         raise ValueError(f"{sound} 的同音字表缺少指定字")
     old = model.char.weight[table].detach()
+    loss_args = {}
+    if hard_sounds:
+        # 額外抽樣原本改壞的字與預測不確定的字。
+        now = (h @ old.T).masked_fill(table == 0, -10000.)
+        prev = (previous[0] @ old.T).masked_fill(table == 0, -10000.)
+        damaged = (now.argmax(1) != y) & (prev.argmax(1) == y) & ~last
+        prob = now.softmax(-1).gather(1, y[:, None]).squeeze(1)
+        uncertain = (prob > .1) & (prob < .9)
+        hard = torch.cat([torch.where(damaged)[0].repeat(3), torch.where(uncertain)[0]])
+        if not len(hard):
+            raise ValueError(f"{sound} 沒有可用的困難樣本")
+        loss_args = dict(boost=1., keep=3., penalty=.8)
     delta = torch.zeros_like(old, requires_grad=True)
     opt = torch.optim.AdamW([delta], lr=rate, betas=(.9, .98), weight_decay=0., fused=True)
     torch.manual_seed(seed)
@@ -130,6 +144,9 @@ def tune(model, features, sound, chars, seed, penalty=None):
     for step in range(steps):
         # 每組獨立算損失，保留探索時同一批次的隨機數。
         select = (torch.rand(len(sounds), 128, device="cuda")[group]*len(h)).long()
+        if hard_sounds:
+            draw = (torch.rand(len(sounds), 32, device="cuda")[group]*len(hard)).long()
+            select[:32] = hard[draw]
         hidden, target = h[select], y[select]
         opt.zero_grad(set_to_none=True)
         opt.param_groups[0]["lr"] = rate * (.55 + .45*math.cos(math.pi*step/steps))
@@ -143,7 +160,7 @@ def tune(model, features, sound, chars, seed, penalty=None):
             prev = previous[0][select]
             prev_z = (prev @ quant.T).masked_fill(table == 0, -10000.)
             prev_base = (prev @ old.T).masked_fill(table == 0, -10000.)
-            loss = paired_loss(z, base, prev_z, prev_base, target, last[select], active[target])
+            loss = paired_loss(z, base, prev_z, prev_base, target, last[select], active[target], **loss_args)
         else:
             weight = (1. + 2.*last[select].float()) * active[target]
             ce = F.cross_entropy(z, target, reduction="none")

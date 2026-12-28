@@ -250,6 +250,9 @@ fn particle_after_xiang_depends_on_the_following_words() {
 #[test]
 fn keep_correct_characters_when_typing_without_prior_text() {
     for (reading, text) in [
+        ("ㄋㄧˇ ㄎㄜˇ ㄧˇ ㄗㄞˋ", "你可以再"),
+        ("ㄓˇ ㄧㄡˇ ㄗㄞˋ", "只有在"),
+        ("ㄓˇ ㄧㄡˇ ㄗㄞˋ ㄧㄝˇ", "只有在野"),
         ("ㄊㄚ ㄒㄧㄤˋ ㄊㄚ", "他像他"),
         ("ㄚ ㄍㄨㄥ ㄅㄚˇ ㄇㄧㄢˋ ㄓㄨˇ ㄧ ㄓㄨˇ", "阿公把麵煮一煮"),
         ("ㄒㄧㄣ ㄊㄨㄥˊ ㄕˋ ㄏㄣˇ ㄎㄨㄞˋ ㄐㄧㄡˋ ㄕㄨˊ ㄒㄧ ㄏㄨㄢˊ ㄐㄧㄥˋ", "新同事很快就熟悉環境"),

@@ -35,7 +35,7 @@ def independent(items, chars, training, chunk=1_000_000):
     return [case for case in items if case.text.translate(NORMAL) not in seen]
 
 
-def phrases(sounds, seed, count):
+def candidates(sounds, seed, limit):
     raw = vocab()
     chars = [raw["chars"][c] for c, _ in raw["tokens"]]
     readings = [raw["sounds"][s] for _, s in raw["tokens"]]
@@ -60,12 +60,58 @@ def phrases(sounds, seed, count):
             continue
         held.add(normalized)
         choices.append(Case(text, [readings[t] for t in tokens], ""))
-        if len(choices) >= count + max(200, count//8):
+        if len(choices) >= limit:
             break
+    return choices
+
+
+def select_rounds(rounds):
+    """每輪依抽樣順序取足指定筆數。後面的輪次排除前面選過的片段。"""
+    seen = set()
+    result = []
+    for items, count in rounds:
+        block = []
+        for item in items:
+            key = item.text.translate(NORMAL)
+            if key in seen:
+                continue
+            block.append(item)
+            seen.add(key)
+            if len(block) == count:
+                break
+        if len(block) < count:
+            raise ValueError(f"需要 {count} 筆完整片段，只找到 {len(block)} 筆")
+        result.append(block)
+    return result
+
+
+def phrases(sounds, seed, count):
+    raw = vocab()
+    chars = [raw["chars"][c] for c, _ in raw["tokens"]]
+    choices = candidates(sounds, seed, count + max(200, count//8))
     filtered = independent(choices, chars, map(corpus, SOURCES + WEB))
-    if len(filtered) < count:
-        raise ValueError(f"需要 {count} 筆完整片段，只找到 {len(filtered)} 筆")
-    return filtered[:count]
+    return select_rounds([(filtered, count)])[0]
+
+
+def zai_rounds():
+    """重建「ㄗㄞˋ」微調實驗的額外語境，只掃描一次訓練語料。"""
+    raw = vocab()
+    chars = [raw["chars"][c] for c, _ in raw["tokens"]]
+    dai = candidates(["ㄉㄞˋ"], 25061, 1700)
+    pair = candidates(["ㄎㄜˋ", "ㄏㄨㄚˋ"], 86152, 1800)
+    yi = candidates(["ㄧˋ"], 963123, 1500)
+    zai = candidates(["ㄗㄞˋ"], 963123, 1500)
+    filtered = independent(dai + pair + yi + zai, chars, map(corpus, SOURCES + WEB))
+    eligible = {x.text for x in filtered}
+    # 最初兩輪分別抽樣，第三輪起才排除前面各輪的片段。
+    first = [[x for x in batch if x.text in eligible][:1536] for batch in (dai, pair)]
+    if any(len(batch) < 1536 for batch in first):
+        raise ValueError("無法重建前兩輪的評測片段")
+    prior = {x.text.translate(NORMAL) for batch in first for x in batch}
+    # 先抽取 1,330 句。「ㄗㄞˋ」須排除「ㄧˋ」的全部候選，包含未進入評測的句子。
+    pools = select_rounds(([x for x in batch if x.text.translate(NORMAL) not in prior], 1330)
+                          for batch in (yi, zai))
+    return first + select_rounds(([x for x in batch if x.text in eligible], 1024) for batch in pools)
 
 
 def compare(items, old, new, sounds):
@@ -93,11 +139,17 @@ if __name__ == "__main__":
     parser.add_argument("--offset", type=int, default=1536)
     parser.add_argument("--count", type=int, default=512)
     parser.add_argument("--exclude-dai", action="store_true", help="排除前一輪 1,536 筆「ㄉㄞˋ」評測片段")
+    parser.add_argument("--zai", action="store_true", help="依照「在、再」實驗的固定設定重播兩批各 512 句")
     args = parser.parse_args()
     if args.offset < 0 or args.count <= 0:
         parser.error("offset 需為非負整數，count 需為正整數")
     build.setup()
     build.cargo("build", "quick", "-p", "tools", "--example", "phonetic_baseline")
+    if args.zai:
+        selected = zai_rounds()[-1]
+        for block in (selected[:512], selected[512:]):
+            compare(block, args.old, args.new, ["ㄗㄞˋ"])
+        raise SystemExit
     data = phrases(args.sounds, args.seed, args.offset + args.count)[args.offset:]
     if args.exclude_dai:
         prior = {d.text.translate(NORMAL) for d in phrases(["ㄉㄞˋ"], 25061, 1536)}

@@ -254,6 +254,22 @@ class Evaluation(unittest.TestCase):
         train = np.array([2, 3, 4, 5, 6, 7, 8, 4, 0, 7, 8])
         self.assertEqual(independent(items, chars, [train], chunk=4), items[1:])
 
+    def test_homophone_calibration_keeps_padding_and_quantizes_each_row(self):
+        import numpy as np
+        from train_zai import int8_row
+        row = np.array([0., 1., -.25], dtype=np.float32)
+        np.testing.assert_array_equal(int8_row(np.zeros_like(row)), np.zeros_like(row))
+        np.testing.assert_allclose(int8_row(row), [0., 1., -32/127], atol=1e-7)
+
+    def test_transfer_rounds_do_not_reuse_prior_phrases(self):
+        from phonetic_transfer import select_rounds
+        from phonetic import Case
+        first, duplicate, second, spare = [Case(s, [], "") for s in ("臺北", "台北", "新竹", "高雄")]
+        blocks = select_rounds([([first, spare], 1), ([duplicate, second, spare], 2)])
+        self.assertEqual(blocks, [[first], [second, spare]])
+        with self.assertRaises(ValueError):
+            select_rounds([([first], 1), ([duplicate], 1)])
+
     def test_context_is_separate_from_the_answer(self):
         item, = cases(["公式\tㄍㄨㄥ-ㄕˋ\t數學要代入"])
         self.assertEqual((item.before, item.sounds, item.text), ("數學要代入", ["ㄍㄨㄥ", "ㄕˋ"], "公式"))
