@@ -6,6 +6,57 @@ use std::collections::HashMap;
 const D: usize = 192;
 type Scores = Vec<Vec<(char, f32)>>;
 
+#[derive(Clone, Copy)]
+struct Choice {
+    index: usize,
+    score: f32,
+    stats: f32,
+    changes: usize,
+}
+
+/// 兩組候選句的末字相同時，才比較是否該改動已顯示的字。
+/// 每個方向各用一個隱藏單元。訓練與逐音節評測見 docs/HOMOPHONES.md。
+fn choose(keep: Choice, edit: Choice, texts: &[Vec<char>], paths: &[crate::decoder::Path], offset: usize) -> usize {
+    let gap = edit.score - keep.score;
+    let (a, b) = (keep.index, edit.index);
+    if gap == 0. {
+        return a.min(b);
+    }
+    let (old, new) = (&texts[a], &texts[b]);
+    let normalize = |v: f32, mean: f32, scale: f32| ((v - mean) / scale).clamp(-3., 3.);
+    let activation = |x: f32| (0.5 + 0.5 * x.tanh()).tanh();
+    if old.last() == new.last() && edit.changes <= 2 {
+        if gap > 0. && gap <= 0.3 {
+            // 改字只略勝時，從相鄰字統計的差距和輸入長度估計保留原字的分數。
+            let length = (new.len() - offset).saturating_sub(1).min(10);
+            let z = -37.4865 - 6.390919 * normalize(edit.stats - keep.stats, -0.14262842, 2.9323347)
+                - 31.355322 * normalize(length as f32, 4.067356, 2.4242718);
+            if gap <= 0.3939106 * activation(z) {
+                return a;
+            }
+        } else if (-1.0..0.).contains(&gap) && edit.changes == 2 {
+            // 兩字一起改時，各計入所在詞的長度。兩字在同一詞內時會計兩次。
+            let span = |index: usize| {
+                paths[index].segs.iter().map(|s| {
+                    (s.start.max(offset)..s.end()).filter(|&i| old[i] != new[i]).count() * s.len
+                }).sum::<usize>()
+            };
+            // 不靠額外加分把原有的詞拆成較短的詞。
+            let edited = span(b);
+            if edited < span(a) {
+                return a;
+            }
+            let z = -4.1455684 + 1.7318307 * normalize(edit.changes as f32, 1.0592976, 0.25)
+                - 0.83236647 * normalize(edited as f32, 1.3645657, 0.6805367)
+                + 0.554913 * normalize(offset as f32, 0.94912195, 1.9311959);
+            if gap + 1.3130352 * activation(z) > 0. {
+                return b;
+            }
+        }
+    }
+    if gap > 0. { b } else { a }
+}
+
 struct Matrix8 {
     width: usize,
     scale: &'static [f32],
@@ -392,12 +443,13 @@ impl Phonetic {
         let (texts, indices) = rivals(&paths);
         let refs: Vec<_> = indices.iter().map(|&i| &texts[i][offset..]).collect();
         let scores = if refs.len() == 1 { vec![0.] } else { model.score(cache, &job.before, &refs)? };
-        let best = indices
+        let choices = indices
             .iter()
             .zip(refs)
             .zip(scores)
             .map(|((&i, text), lm)| {
-                let mut score = paths[i].score + model.weight * lm + 0.787 * self.stats.score(&cells[..offset], text);
+                let stats = self.stats.score(&cells[..offset], text);
+                let mut score = paths[i].score + model.weight * lm + 0.787 * stats;
                 for s in &paths[i].segs {
                     if s.start >= offset && !s.picked && dec.model.registered(s.word) {
                         score += bonus(s.start, s.len) * 0.6;
@@ -413,10 +465,21 @@ impl Phonetic {
                 }
                 let changes = text.iter().zip(&job.cells).filter(|(ch, c)| c.hold > 0. && c.shown.is_some_and(|v| v != **ch)).count();
                 score -= change_cost * changes as f32;
-                (i, score)
-            })
-            .reduce(|a, b| if a.1 < b.1 { b } else { a })?
-            .0;
+                Choice { index: i, score, stats, changes }
+            });
+        let mut keep = None;
+        let mut edit = None;
+        for choice in choices {
+            let best = if choice.changes == 0 { &mut keep } else { &mut edit };
+            if best.is_none_or(|prev: Choice| choice.score > prev.score) {
+                *best = Some(choice);
+            }
+        }
+        let best = match (keep, edit) {
+            (Some(a), Some(b)) => choose(a, b, &texts, &paths, offset),
+            (Some(v), None) | (None, Some(v)) => v.index,
+            (None, None) => return None,
+        };
         let mut segs = paths.swap_remove(best).segs;
         // 前文只用來評分，跨界詞只保留組字區的部分，不能改動游標之前的文字。
         segs.retain(|s| s.end() > offset);

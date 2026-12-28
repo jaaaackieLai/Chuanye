@@ -148,6 +148,31 @@ fn taiwan_terms_are_ready_before_the_following_syllable() {
 }
 
 #[test]
+fn later_syllables_can_repair_a_pair_that_was_initially_ambiguous() {
+    assert_eq!(
+        convert(None, "公共債務之控制", "ㄐㄧˊ ㄒㄧㄤ ㄍㄨㄢ ㄘㄞˊ ㄩㄢˊ ㄔㄡˊ ㄘㄨㄛˋ"),
+        "及相關財源籌措"
+    );
+}
+
+#[test]
+fn a_small_score_adjustment_keeps_a_word_over_two_unrelated_characters() {
+    let text = convert(None, "", "ㄒㄧㄤˋ ㄋㄢˊ ㄉㄜ˙ ㄗㄞˋ");
+    assert!(text.starts_with("向南"), "{text}");
+}
+
+#[test]
+fn the_next_syllable_does_not_undo_a_correct_repeated_character() {
+    let mut editor = Editor::new(&MODEL, None);
+    let mut cache = Cache::default();
+    type_one(&mut editor, None, &mut cache, Composer::parse("ㄅㄛ").unwrap());
+    for (s, expected) in syls("ㄅㄛ ㄖㄨˋ ㄑㄧㄣ").into_iter().zip(["波波", "波波入", "波波入侵"]) {
+        type_one(&mut editor, None, &mut cache, s);
+        assert_eq!(editor.preedit(), expected);
+    }
+}
+
+#[test]
 fn dai_is_selected_before_the_next_syllable() {
     let mut ready = 0;
     let mut total = 0;

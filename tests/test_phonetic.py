@@ -8,6 +8,20 @@ from phonetic import cases
 
 
 class Evaluation(unittest.TestCase):
+    def test_change_training_checks_individual_final_errors_on_both_splits(self):
+        import torch
+        from train_change import admissible, impacts
+
+        # 一句少錯兩字，另一句多錯一字。總數改善仍需排除。
+        delta = torch.tensor([[-2., 0., -2., 0., -1.], [1., 0., 1., 0., 0.]])
+        selected = torch.tensor([[1., 1.], [1., 0.], [0., 0.]])
+        stats = selected @ impacts(delta, 1)
+        self.assertEqual(admissible(stats, 1).tolist(), [False, True, False])
+        self.assertEqual(admissible(stats, 2).tolist(), [False, False, False])
+        # 訓練「保留」時，錯字差的方向也要反轉。
+        reverse = selected @ impacts(-delta, -1)
+        torch.testing.assert_close(stats, reverse)
+
     def test_model_archives_keep_the_original_model_bytes(self):
         import lzma
         from model_archive import compress
