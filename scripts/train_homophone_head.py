@@ -114,6 +114,17 @@ def paired_loss(z, base, prev_z, prev_base, target, last, active, *, boost=.5, k
     return (ce*weight).sum()/weight.sum().clamp_min(1) + penalty*dist.mean()
 
 
+def quantized_rows(w):
+    """模擬封裝時逐列量化到 INT8。反向傳播略過取整。"""
+    rows = w.detach()
+    peak = rows.abs().amax(-1, keepdim=True).clamp_min(1e-8)
+    # CUDA 的單精度常數除法可能先取倒數。只對每列的峰值用雙精度除法，
+    # 再轉回封裝程式使用的 float32，避免半格處的量化值相差 1。
+    scale = (peak.double()/127).float()
+    quant = (rows/scale).round().clamp(-127, 127)*scale
+    return quant + (w - rows)
+
+
 def tune(model, features, sound, chars, seed, penalty=None, *, hard_sounds=None):
     h, y, last, *previous = features
     sounds, steps, rate = (PAIRED_SOUNDS, 340, .00075) if previous else (SOUNDS, 180, .001)
@@ -151,9 +162,7 @@ def tune(model, features, sound, chars, seed, penalty=None, *, hard_sounds=None)
         opt.zero_grad(set_to_none=True)
         opt.param_groups[0]["lr"] = rate * (.55 + .45*math.cos(math.pi*step/steps))
         w = old + delta * active[:, None]
-        # 封裝時每個字向量各用一個 INT8 比例。反向傳播略過取整。
-        scale = w.detach().abs().amax(-1, keepdim=True).clamp_min(1e-8)/127
-        quant = w + ((w/scale).round().clamp(-127, 127)*scale-w).detach()
+        quant = quantized_rows(w)
         z = (hidden @ quant.T).masked_fill(table == 0, -10000.)
         base = (hidden @ old.T).masked_fill(table == 0, -10000.)
         if previous:

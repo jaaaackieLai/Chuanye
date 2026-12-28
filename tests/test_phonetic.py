@@ -268,6 +268,24 @@ class Evaluation(unittest.TestCase):
         train = np.array([2, 3, 4, 5, 6, 7, 8, 4, 0, 7, 8])
         self.assertEqual(independent(items, chars, [train], chunk=4), items[1:])
 
+    def test_homophone_training_and_packing_round_half_steps_identically(self):
+        import numpy as np
+        import torch
+        from train_homophone_head import quantized_rows
+
+        # 第一列的第二個值是半格。縮放值若少一個最小刻度，取整結果會從 0 變成 1。
+        rows = np.array([[.051691033, .00020350801, -.00020350801], [-1., .5, -.25], [0., 0., 0.]], dtype="f")
+        scale = np.maximum(np.abs(rows).max(1, keepdims=True), 1e-8)/127
+        expected = np.rint(rows/scale).clip(-127, 127).astype("i1")*scale
+        self.assertEqual(expected[0, 1], 0.)
+        for device in (["cpu", "cuda"] if torch.cuda.is_available() else ["cpu"]):
+            with self.subTest(device=device):
+                w = torch.tensor(rows, device=device, requires_grad=True)
+                result = quantized_rows(w)
+                np.testing.assert_array_equal(result.detach().cpu().numpy(), expected)
+                result.sum().backward()
+                torch.testing.assert_close(w.grad, torch.ones_like(w))
+
     def test_homophone_calibration_keeps_padding_and_quantizes_each_row(self):
         import numpy as np
         from train_zai import int8_row
