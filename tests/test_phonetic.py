@@ -8,6 +8,18 @@ from phonetic import cases
 
 
 class Evaluation(unittest.TestCase):
+    def test_split_and_whole_input_count_as_one_source(self):
+        from phonetic_report import by_source
+        data = list(cases(["他再來\tㄊㄚ ㄗㄞˋ ㄌㄞˊ", "再來\tㄗㄞˋ ㄌㄞˊ\t他", "再來\tㄗㄞˋ ㄌㄞˊ\t我"]))
+        old = [dict(whole=row[-1], seq=row) for row in (["他", "他再", "他在來"], ["再", "在來"], ["再", "再來"])]
+        new = [dict(whole=row[-1], seq=row) for row in (["他", "他再", "他再來"], ["再", "再來"], ["再", "在來"])]
+        result = by_source(data, old, new)
+        self.assertEqual(result["sources"], 2)
+        for key in ("err", "bad", "prefix_errors"):
+            self.assertEqual(result[key], dict(better=1, worse=1, tied=0))
+        with self.assertRaises(ValueError):
+            by_source(data, old, new[:-1])
+
     def test_training_commands_report_missing_vocabulary(self):
         import tempfile
         from unittest.mock import patch
