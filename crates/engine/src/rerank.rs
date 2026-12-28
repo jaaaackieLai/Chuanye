@@ -577,6 +577,34 @@ mod simd {
         }
     }
 
+    /// 使用相同的 INT8 權重排列。AVX-VNNI 直接累加四個乘積。
+    #[target_feature(enable = "avx2,avxvnni,fma")]
+    fn vnni_rows(w: &[u8], input: &[i8], out: &mut [f32], scales: &[f32], stride: usize) {
+        let weights = w.as_chunks::<32>().0;
+        for ((src, dst), &scale) in input.chunks_exact(w.len() / LANES).zip(out.chunks_mut(stride)).zip(scales) {
+            let mut acc = _mm256_setzero_si256();
+            for (block, x) in weights.iter().zip(src.as_chunks::<4>().0) {
+                // SAFETY: block 固定為 32 bytes，不要求對齊。
+                let a = unsafe { _mm256_loadu_si256(block.as_ptr().cast()) };
+                let b = _mm256_set1_epi32(i32::from_le_bytes(x.map(|v| v as u8)));
+                // 指令的第一組乘數無符號，所以把權重的正負號移到輸入。
+                acc = _mm256_dpbusd_avx_epi32(acc, _mm256_abs_epi8(a), _mm256_sign_epi8(b, a));
+            }
+            store(dst.first_chunk_mut().unwrap(), _mm256_mul_ps(_mm256_cvtepi32_ps(acc), _mm256_set1_ps(scale)));
+        }
+    }
+
+    pub fn linear8_rows(w: &[u8], input: &[i8], out: &mut [f32], scales: &[f32], stride: usize) {
+        if is_x86_feature_detected!("avxvnni") {
+            // SAFETY: 載入模型時已檢查 AVX2、FMA。這裡另檢查 AVX-VNNI。
+            unsafe { vnni_rows(w, input, out, scales, stride) };
+        } else {
+            for ((src, dst), &scale) in input.chunks_exact(w.len() / LANES).zip(out.chunks_mut(stride)).zip(scales) {
+                linear8(w, src, dst, scale);
+            }
+        }
+    }
+
     avx2! {
         /// 四個相鄰輸入對八個輸出，權重和輸入皆為 -127..127。
         pub fn linear8(w: &[u8], input: &[i8], out: &mut [f32], scale: f32) {
@@ -694,6 +722,47 @@ mod simd {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn int8_rows_match_signed_dot_products_and_leave_other_outputs_alone() {
+        if !simd::available() {
+            return;
+        }
+        const STRIDE: usize = 3 * LANES;
+        for width in [64, 96, 192, 384, 416, 576] {
+            let weights: Vec<u8> = (0..width * LANES).map(|i| match i / 4 % LANES {
+                0 => 127,
+                1 => (-127i8) as u8,
+                _ => ((i * 73 % 255) as i32 - 127) as u8,
+            }).collect();
+            for rows in 0..=11 {
+                let x: Vec<i8> = (0..width * rows).map(|i| match i / width {
+                    0 => 127,
+                    1 => -127,
+                    _ => ((i * 29 % 255) as i32 - 127) as i8,
+                }).collect();
+                let scales: Vec<_> = (0..rows).map(|i| (i + 1) as f32 / 73.).collect();
+                let mut y = vec![42.; rows * STRIDE];
+                // 模擬最後八個輸出。最後一列在這八個輸出之後就結束。
+                let offset = y.len().min(STRIDE - LANES);
+                simd::linear8_rows(&weights, &x, &mut y[offset..], &scales, STRIDE);
+                for (r, row) in y.chunks_exact(STRIDE).enumerate() {
+                    assert_eq!(&row[..STRIDE - LANES], &[42.; STRIDE - LANES]);
+                    let mut fallback = [0.; LANES];
+                    simd::linear8(&weights, &x[r * width..][..width], &mut fallback, scales[r]);
+                    for lane in 0..LANES {
+                        let dot: i32 = (0..width).map(|j| {
+                            let w = weights[(j / 4 * LANES + lane) * 4 + j % 4] as i8;
+                            i32::from(w) * i32::from(x[r * width + j])
+                        }).sum();
+                        let expected = dot as f32 * scales[r];
+                        assert_eq!(row[STRIDE - LANES + lane], expected, "width={width} rows={rows} row={r} lane={lane}");
+                        assert_eq!(fallback[lane], expected);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn batched_dot_matches_unpacked_weights_including_partial_batches() {

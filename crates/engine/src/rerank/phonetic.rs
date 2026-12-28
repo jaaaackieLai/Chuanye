@@ -37,6 +37,9 @@ impl Linear {
     }
 
     fn apply(&self, x: &[f32]) -> Vec<f32> {
+        if x.is_empty() {
+            return Vec::new();
+        }
         let (d, m) = (self.weight.width, self.bias.len());
         let mut y = vec![0.; x.len() / d * m];
         let mut q = vec![0i8; x.len()];
@@ -50,9 +53,7 @@ impl Linear {
             scales.push(peak / 127.);
         }
         for (j, w) in self.weight.bytes.chunks_exact(8 * d).enumerate() {
-            for ((src, dst), &scale) in q.chunks_exact(d).zip(y.chunks_exact_mut(m)).zip(&scales) {
-                simd::linear8(w, src, &mut dst[8 * j..8 * j + 8], scale);
-            }
+            simd::linear8_rows(w, &q, &mut y[8 * j..], &scales, m);
         }
         for row in y.chunks_exact_mut(m) {
             for ((v, k), b) in row.iter_mut().zip(self.weight.scale).zip(self.bias) {
