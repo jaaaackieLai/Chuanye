@@ -6,13 +6,13 @@ from collections import defaultdict
 import numpy as np
 import torch
 from torch.nn import functional as F
-from phonetic import OUT, dataset, corpus, vocab
+from phonetic import OUT, dataset, corpus, vocab as read_vocab
 from phonetic_data import SOURCES, WEB
 from phonetic_net import Predictor, load
 
 
 def data(resume=None):
-    raw = vocab()
+    raw = read_vocab()
     tokens = raw["tokens"]
     datasets = [corpus(name) for name in SOURCES + (WEB[:1] if resume else [])]
     # 繼續訓練時沿用第一輪的同音字表，以保持分類編號一致。

@@ -45,10 +45,10 @@ fn agrees_with_the_python_implementation() {
     }
 }
 const GOLDEN: [(&str, &str, &str, f32); 6] = [
-    ("", "今天天氣很好", "今天天器很好", 14.096),
+    ("", "今天天氣很好", "今天天器很好", 16.359),
     ("他說明天要去", "台北開會", "台北開回", 3.104),
     ("我昨天買了一台相機，", "拍照很清楚", "拍照很輕楚", 7.359),
-    ("她把信放在", "桌上", "捉上", 16.676),
+    ("她把信放在", "桌上", "捉上", 16.678),
     ("", "他的報告寫的很好", "他的報告寫得很好", -4.028),
     ("早安", "你吃飽了嗎", "你吃飽了媽", 8.426),
 ];
@@ -113,8 +113,33 @@ fn chinese_selection_fits_in_thirty_megabytes() {
 }
 
 #[test]
+fn taiwan_terms_have_readings_and_survive_typing() {
+    for (reading, word) in [
+        ("ㄔㄣˊ ㄒㄧㄢˊ ㄐㄧㄥˋ", "陳嫺靜"),
+        ("ㄗㄥ ㄐㄧㄥˋ ㄏㄨㄚˊ", "曾敬驊"),
+        ("ㄌㄧㄡˊ ㄧㄡˇ ㄎㄢˋ", "留友看"),
+        ("ㄍㄚˋ ㄉㄧㄢˋ", "尬電"),
+    ] {
+        assert!(MODEL.find(&syls(reading), &chars(word)).is_some(), "{word}");
+        assert_eq!(convert(None, "", reading), word);
+    }
+}
+
+#[test]
 fn registered_terms_survive_reranking() {
     assert_eq!(convert(None, "", "ㄧㄢˋ ㄓㄥˋ ㄐㄧˊ"), "驗證集");
+}
+
+#[test]
+fn homophones_follow_the_sentence() {
+    for (reading, text) in [
+        ("ㄕㄢ ㄔㄥˊ ㄧˇ ㄇㄟˇ ㄕˊ ㄨㄣˊ ㄇㄧㄥˊ", "山城以美食聞名"),
+        ("ㄏㄜˊ ㄌㄧㄡˊ ㄩㄣˋ ㄩˋ ㄌㄜ˙ ㄨㄣˊ ㄇㄧㄥˊ", "河流孕育了文明"),
+        ("ㄑㄧㄥˇ ㄓ ㄔˊ ㄐㄧㄢˇ ㄙㄨˋ", "請支持減塑"),
+        ("ㄔㄜ ㄌㄧㄤˋ ㄐㄧㄣˋ ㄓㄢˋ ㄑㄧㄢˊ ㄧㄠˋ ㄐㄧㄢˇ ㄙㄨˋ", "車輛進站前要減速"),
+    ] {
+        assert_eq!(convert(None, "", reading), text);
+    }
 }
 
 #[test]
