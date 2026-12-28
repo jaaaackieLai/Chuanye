@@ -13,6 +13,7 @@
 import glob, hashlib, lzma, os, pathlib, shutil, subprocess, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "scripts"))
 import lexicon
+import model_archive
 
 X64, X86 = "x86_64-pc-windows-gnullvm", "i686-pc-windows-gnullvm"
 # 安裝檔裡的程式用 release；測試、examples 和評測工具用 quick（見 Cargo.toml）
@@ -68,7 +69,7 @@ def model(stem):
     return installed_name(path)
 
 def pack(stem):
-    pathlib.Path(f"data/{stem}.bin.xz").write_bytes(lzma.compress(PACKED[stem].read_bytes(), preset=6))
+    pathlib.Path(f"data/{stem}.bin.xz").write_bytes(model_archive.compress(stem, PACKED[stem].read_bytes()))
 
 def build_engine():
     tools = [src.stem for src in pathlib.Path("crates/tools/src/bin").glob("*.rs")]

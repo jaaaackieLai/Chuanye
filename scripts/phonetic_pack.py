@@ -5,6 +5,7 @@ import struct
 import numpy as np
 import torch
 from bpmf import encode
+import model_archive
 from phonetic import OUT, ROOT
 from phonetic_net import load
 from phonetic_particle import load_particle
@@ -149,8 +150,26 @@ def statistics(limits=None):
     entries = np.vstack([[-19.,0.],base[active]])
     rows = np.r_[0,np.searchsorted(keys>>16,active),len(keys)].astype("<u4")
     assert rows[1] == 0
+    # 沒有後接字的列只會用到兩個基準分數。量化後分數相同時共用一列。
+    # 每個非空列仍保留原來的起點，字對與三字組的編號不變。
+    entries = np.rint(entries*1024).astype("<i2")
+    empty = {}
+    keep = []
+    ids = np.empty(len(entries), "<u2")
+    for i, scores in enumerate(entries):
+        if rows[i] == rows[i+1]:
+            key = tuple(scores)
+            if key in empty:
+                ids[i] = empty[key]
+                continue
+            empty[key] = len(keep)
+        ids[i] = len(keep)
+        keep.append(i)
+    lookup = ids[lookup]
+    rows = rows[keep + [len(entries)]]
+    entries = entries[keep]
     buf = bytearray(struct.pack("<III", len(entries),len(pairs),len(stream)))
-    for a in (lookup, rank.astype("<u2"), rows, np.rint(entries*1024).astype("<i2"), offs[::16],
+    for a in (lookup, rank.astype("<u2"), rows, entries, offs[::16],
               (keys%65536).astype("<u2"), val, stream):
         buf.extend(a.tobytes())
     return buf
@@ -173,7 +192,7 @@ def write_data(rerank, base):
     archives = {}
     for stem, path in (("model", base), ("rerank", rerank)):
         raw = path.read_bytes()
-        archive = lzma.compress(raw, preset=6)
+        archive = model_archive.compress(stem, raw)
         if lzma.decompress(archive) != raw:
             raise ValueError(path)
         archives[ROOT/f"data/{stem}.bin.xz"] = archive

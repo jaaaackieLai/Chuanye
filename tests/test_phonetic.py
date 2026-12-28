@@ -8,6 +8,48 @@ from phonetic import cases
 
 
 class Evaluation(unittest.TestCase):
+    def test_model_archives_keep_the_original_model_bytes(self):
+        import lzma
+        from model_archive import compress
+        raw = bytes(range(256)) * 16
+        for name in ("model", "english", "rerank"):
+            archive = compress(name, raw)
+            self.assertEqual(lzma.decompress(archive), raw)
+            if name != "rerank":
+                self.assertEqual(archive, lzma.compress(raw, preset=6))
+
+    def test_packed_statistics_share_only_equivalent_empty_rows(self):
+        import tempfile
+        from unittest.mock import patch
+        import numpy as np
+        import phonetic_pack
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(phonetic_pack, "OUT", Path(tmp)):
+            base = np.zeros((65536, 2), "<f4")
+            base[:, 0] = -19.
+            base[1:6, 0] = -4.
+            base[4, 0] += .0001  # 量化後與第 3 列相同
+            base[5, 1] = -.25
+            pairs = np.array([1 | 2 << 16, 2 | 3 << 16], "<u8")
+            pairs.view("<f4")[1::2] = -2.
+            with (Path(tmp)/"pairs.bin").open("wb") as f:
+                base.tofile(f)
+                pairs.tofile(f)
+            np.array([1 << 48 | 2 << 32 | 3 << 16 | 4096], "<u8").tofile(Path(tmp)/"triples.bin")
+            buf = phonetic_pack.statistics()
+
+        n, m, _ = map(int, np.frombuffer(buf, "<u4", 3))
+        self.assertEqual((n, m), (5, 2))
+        ids = np.frombuffer(buf, "<u2", 65536, 12)
+        rows = np.frombuffer(buf, "<u4", n+1, 12 + 4*65536)
+        scores = np.frombuffer(buf, "<i2", n*2, 12 + 4*65536 + 4*(n+1)).reshape(n, 2)
+        self.assertEqual(ids[3], ids[4])
+        self.assertEqual(ids[0], ids[65535])
+        for c, bounds in enumerate([(0, 0), (0, 1), (1, 2), (2, 2), (2, 2), (2, 2)]):
+            i = int(ids[c])
+            self.assertEqual(tuple(rows[i:i+2]), bounds)
+            self.assertEqual(tuple(scores[i]), tuple(np.rint(base[c]*1024)))
+
     def test_term_training_alternatives_share_a_reading_including_tone(self):
         from lexicon import base_dictionary
         from train_term_context import PATTERNS
