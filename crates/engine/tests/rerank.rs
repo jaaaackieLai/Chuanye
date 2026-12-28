@@ -261,6 +261,8 @@ fn keep_correct_characters_when_typing_without_prior_text() {
 #[test]
 fn homophones_follow_the_sentence() {
     for (reading, text) in [
+        ("ㄗㄠˋ ㄧㄠˊ ㄉㄜ˙ ㄏㄨㄚˋ", "造謠的話"),
+        ("ㄐㄧㄣ ㄖˋ ㄅㄨˋ ㄎㄜˋ ㄔㄨ", "今日不克出"),
         ("ㄋㄧˇ ㄇㄣ˙ ㄓㄜˋ ㄗㄨˇ ㄒㄧㄢ ㄅㄠˋ ㄍㄠˋ", "你們這組先報告"),
         ("ㄨㄛˇ ㄧㄝˇ ㄌㄞˊ ㄌㄧㄡˊ ㄧㄡˇ ㄎㄢˋ", "我也來留友看"),
         ("ㄕㄢ ㄔㄥˊ ㄧˇ ㄇㄟˇ ㄕˊ ㄨㄣˊ ㄇㄧㄥˊ", "山城以美食聞名"),

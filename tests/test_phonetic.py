@@ -243,6 +243,17 @@ class Evaluation(unittest.TestCase):
         self.assertTrue(blocked("明天早上我們一起吃晚餐"))
         self.assertFalse(blocked("我們明天去吃飯"))
 
+    def test_independent_phrases_exclude_nested_and_equivalent_training_text(self):
+        import numpy as np
+        from phonetic_transfer import independent
+        from phonetic import Case
+
+        items = [Case(s, [], "") for s in ("去臺北上課", "明天來上課", "去上課")]
+        chars = ["", "", *"今天去台北上課"]
+        # 第一筆跨過讀取區塊的邊界。最後一筆不能跨過片段分隔符。
+        train = np.array([2, 3, 4, 5, 6, 7, 8, 4, 0, 7, 8])
+        self.assertEqual(independent(items, chars, [train], chunk=4), items[1:])
+
     def test_context_is_separate_from_the_answer(self):
         item, = cases(["公式\tㄍㄨㄥ-ㄕˋ\t數學要代入"])
         self.assertEqual((item.before, item.sounds, item.text), ("數學要代入", ["ㄍㄨㄥ", "ㄕˋ"], "公式"))
