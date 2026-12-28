@@ -1,4 +1,5 @@
 """用短句和分段輸入微調注音模型的指定音節。"""
+import argparse
 from copy import deepcopy
 import math
 import random
@@ -73,20 +74,17 @@ def samples(model, focus):
     return [table[torch.tensor(np.array(rows, dtype="int64"), device="cuda")] for rows in pools.values()]
 
 
-def train():
-    torch.set_num_threads(2)
-    teacher = load(OUT/"usage-400.pt").eval().requires_grad_(False).cuda()
-    ids = [teacher.sid[s] for s in GROUPS[3].split()]
-    pools = samples(teacher, ids)
+def tune(teacher, pools, ids, rate, steps, penalty, seed):
     model = deepcopy(teacher)
     weight = model.sound.weight.requires_grad_(True)
     mask = torch.zeros(len(weight), device="cuda")
     mask[ids] = 1.
     weight.register_hook(lambda grad: grad * mask[:, None])
-    rng = random.Random(93527)
-    torch.manual_seed(93527)
-    opt = torch.optim.AdamW([weight], lr=.00085, betas=(.9, .98), weight_decay=0., fused=True)
-    steps = 800
+    rng = random.Random(seed)
+    torch.manual_seed(seed)
+    opt = torch.optim.AdamW([weight], lr=rate, betas=(.9, .98), weight_decay=0., fused=True)
+    pools = [batch[mask[batch[:, :, 0]].any(1)] for batch in pools]
+    print("windows", list(map(len, pools)), "steps", steps)
     for step in range(steps):
         batch = rng.choice(pools)
         s, c, y = batch[torch.randint(len(batch), (128,), device="cuda")].unbind(-1)
@@ -99,19 +97,38 @@ def train():
         active = mask[x]
         active[:, -1] *= 2.
         opt.zero_grad(set_to_none=True)
-        opt.param_groups[0]["lr"] = .00085 * (.55 + .45 * math.cos(math.pi * step / steps))
+        opt.param_groups[0]["lr"] = rate * (.55 + .45 * math.cos(math.pi * step / steps))
         with torch.autocast("cuda", dtype=torch.bfloat16):
             old = teacher(x, ctx).float()
             z = model(x, ctx).float()
         kl = F.kl_div(z.log_softmax(-1), old.softmax(-1), reduction="none").sum(-1)
         ce = F.cross_entropy(z.transpose(1, 2), target, reduction="none")
-        loss = ((ce + 1.7 * kl) * active).sum() / active.sum().clamp_min(1) + 1.7 * kl.mean()
+        loss = ((ce + penalty * kl) * active).sum() / active.sum().clamp_min(1) + penalty * kl.mean()
         loss.backward()
         torch.nn.utils.clip_grad_norm_([weight], 1., error_if_nonfinite=True)
         opt.step()
     assert torch.equal(weight[mask == 0], teacher.sound.weight[mask == 0])
-    model.save(OUT/"sound-context.pt")
+    return weight.detach()[ids]
+
+
+def train(extended=False):
+    torch.set_num_threads(2)
+    teacher = load(OUT/"usage-400.pt").eval().requires_grad_(False).cuda()
+    configs = [(3, .00085, 800, 1.7, 93527)]
+    if extended:
+        configs.extend([(1, .0006, 700, 3., 1129), (7, .00085, 800, 1.7, 93527)])
+    groups = [[teacher.sid[s] for s in GROUPS[i].split()] for i, *_ in configs]
+    focus = [s for group in groups for s in group]
+    assert len(focus) == len(set(focus))
+    pools = samples(teacher, focus)
+    # 各組從同一份原始權重開始，各自微調後只合併指定的音節向量。
+    model = deepcopy(teacher)
+    for ids, (_, *params) in zip(groups, configs, strict=True):
+        model.sound.weight[ids] = tune(teacher, pools, ids, *params)
+    model.save(OUT/("sound-extended.pt" if extended else "sound-context.pt"))
 
 
 if __name__ == "__main__":
-    train()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--extended", action="store_true", help="分三組微調 48 個音節，輸出 sound-extended.pt")
+    train(parser.parse_args().extended)
