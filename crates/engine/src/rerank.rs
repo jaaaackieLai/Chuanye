@@ -577,25 +577,34 @@ mod simd {
         }
     }
 
-    /// 使用相同的 INT8 權重排列。AVX-VNNI 直接累加四個乘積。
+    // 保留輸入的位元排列。逐項轉型可避免未啟用 LTO 時在內層迴圈呼叫 array::map。
+    #[inline]
+    fn packed([a, b, c, d]: [i8; 4]) -> i32 {
+        i32::from_le_bytes([a as u8, b as u8, c as u8, d as u8])
+    }
+
+    /// 每 16 個輸入分成四組，讓 CPU 同時累加四組互不相依的整數乘積。
     #[target_feature(enable = "avx2,avxvnni,fma")]
     fn vnni_rows(w: &[u8], input: &[i8], out: &mut [f32], scales: &[f32], stride: usize) {
-        let weights = w.as_chunks::<32>().0;
+        let weights = w.as_chunks::<128>().0;
         for ((src, dst), &scale) in input.chunks_exact(w.len() / LANES).zip(out.chunks_mut(stride)).zip(scales) {
-            let mut acc = _mm256_setzero_si256();
-            for (block, x) in weights.iter().zip(src.as_chunks::<4>().0) {
-                // SAFETY: block 固定為 32 bytes，不要求對齊。
-                let a = unsafe { _mm256_loadu_si256(block.as_ptr().cast()) };
-                let b = _mm256_set1_epi32(i32::from_le_bytes(x.map(|v| v as u8)));
-                // 指令的第一組乘數無符號，所以把權重的正負號移到輸入。
-                acc = _mm256_dpbusd_avx_epi32(acc, _mm256_abs_epi8(a), _mm256_sign_epi8(b, a));
+            let mut acc = [_mm256_setzero_si256(); 4];
+            for (block, x) in weights.iter().zip(src.as_chunks::<16>().0) {
+                for (j, sum) in acc.iter_mut().enumerate() {
+                    // SAFETY: block 固定有四組 32 bytes，載入時不要求對齊。
+                    let a = unsafe { _mm256_loadu_si256(block.as_chunks::<32>().0[j].as_ptr().cast()) };
+                    let b = _mm256_set1_epi32(packed(x.as_chunks::<4>().0[j]));
+                    // 指令的第一組乘數無符號，所以把權重的正負號移到輸入。
+                    *sum = _mm256_dpbusd_avx_epi32(*sum, _mm256_abs_epi8(a), _mm256_sign_epi8(b, a));
+                }
             }
-            store(dst.first_chunk_mut().unwrap(), _mm256_mul_ps(_mm256_cvtepi32_ps(acc), _mm256_set1_ps(scale)));
+            let sum = _mm256_add_epi32(_mm256_add_epi32(acc[0], acc[1]), _mm256_add_epi32(acc[2], acc[3]));
+            store(dst.first_chunk_mut().unwrap(), _mm256_mul_ps(_mm256_cvtepi32_ps(sum), _mm256_set1_ps(scale)));
         }
     }
 
     pub fn linear8_rows(w: &[u8], input: &[i8], out: &mut [f32], scales: &[f32], stride: usize) {
-        if is_x86_feature_detected!("avxvnni") {
+        if w.len().is_multiple_of(16 * LANES) && is_x86_feature_detected!("avxvnni") {
             // SAFETY: 載入模型時已檢查 AVX2、FMA。這裡另檢查 AVX-VNNI。
             unsafe { vnni_rows(w, input, out, scales, stride) };
         } else {
@@ -612,7 +621,7 @@ mod simd {
             for (block, x) in w.as_chunks::<32>().0.iter().zip(input.as_chunks::<4>().0) {
                 // SAFETY: block 固定為 32 bytes，不要求對齊。
                 let a = unsafe { _mm256_loadu_si256(block.as_ptr().cast()) };
-                let b = _mm256_set1_epi32(i32::from_le_bytes(x.map(|q| q as u8)));
+                let b = _mm256_set1_epi32(packed(*x));
                 let pair = _mm256_maddubs_epi16(_mm256_abs_epi8(a), _mm256_sign_epi8(b, a));
                 acc = _mm256_add_epi32(acc, _mm256_madd_epi16(pair, _mm256_set1_epi16(1)));
             }
@@ -729,7 +738,8 @@ mod tests {
             return;
         }
         const STRIDE: usize = 3 * LANES;
-        for width in [64, 96, 192, 384, 416, 576] {
+        // 12 和 20 不是 16 的倍數，即使 CPU 有 AVX-VNNI 也必須保留末尾輸入。
+        for width in [12, 16, 20, 64, 96, 192, 384, 416, 576] {
             let weights: Vec<u8> = (0..width * LANES).map(|i| match i / 4 % LANES {
                 0 => 127,
                 1 => (-127i8) as u8,
