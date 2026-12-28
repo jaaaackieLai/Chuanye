@@ -114,14 +114,37 @@ fn chinese_selection_fits_in_thirty_megabytes() {
 
 #[test]
 fn taiwan_terms_have_readings_and_survive_typing() {
-    for (reading, word) in [
-        ("ㄔㄣˊ ㄒㄧㄢˊ ㄐㄧㄥˋ", "陳嫺靜"),
-        ("ㄗㄥ ㄐㄧㄥˋ ㄏㄨㄚˊ", "曾敬驊"),
-        ("ㄌㄧㄡˊ ㄧㄡˇ ㄎㄢˋ", "留友看"),
-        ("ㄍㄚˋ ㄉㄧㄢˋ", "尬電"),
-    ] {
+    for line in include_str!("../../../tests/phonetic-terms.tsv").lines() {
+        let (word, reading) = line.split_once('\t').unwrap();
         assert!(MODEL.find(&syls(reading), &chars(word)).is_some(), "{word}");
         assert_eq!(convert(None, "", reading), word);
+    }
+}
+
+#[test]
+fn homophone_errors_and_changes_stay_within_budget() {
+    for (name, data, max_errors, max_bad) in [
+        ("開發", include_str!("../../../tests/phonetic-homophones.tsv"), 1, 1),
+        ("新語境", include_str!("../../../tests/phonetic-transfer.tsv"), 9, 2),
+    ] {
+        let (mut errors, mut bad) = (0, 0);
+        for line in data.lines().filter(|line| !line.starts_with('#')) {
+            let (text, reading) = line.split_once('\t').unwrap();
+            let mut editor = Editor::new(&MODEL, None);
+            let mut cache = Cache::default();
+            let mut previous = String::new();
+            for syllable in syls(reading) {
+                type_one(&mut editor, None, &mut cache, syllable);
+                let current = editor.preedit();
+                for ((old, new), gold) in previous.chars().zip(current.chars()).zip(text.chars()) {
+                    bad += usize::from(old == gold && new != gold);
+                }
+                previous = current;
+            }
+            assert_eq!(previous.chars().count(), text.chars().count(), "{text}");
+            errors += previous.chars().zip(text.chars()).filter(|(a, b)| a != b).count();
+        }
+        assert!(errors <= max_errors && bad <= max_bad, "{name}錯 {errors} 字，改壞 {bad} 次");
     }
 }
 
