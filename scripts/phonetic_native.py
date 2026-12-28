@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import numpy as np
 from phonetic_baseline import build, collect
-from phonetic import ROOT, OUT, dataset, metrics
+from phonetic import ROOT, OUT, dataset
 
 
 def main(args):
@@ -45,14 +45,17 @@ def main(args):
             print(tag, len(values[0]), "ms p50 p95 p99 mean", np.percentile(values,[50,95,99])/1000, np.mean(values)/1000)
         (OUT/f"{args.tag}-latency.json").write_text(json.dumps(times),"utf8")
         return
+    from phonetic_eval import report
     names = args.groups or (["dev","devsplit"] if args.dev else ["own","ctx","regress","articles","split","forum"])
     with ThreadPoolExecutor(args.jobs) as pool:
         for name in names:
             data = dataset(name)
             chunks = [data[i:i+160] for i in range(0,len(data),160)]
             rows = [r for block in pool.map(lambda chunk: collect(chunk,files),chunks) for r in block]
-            scores = [metrics(d.text,r["seq"]) for d,r in zip(data,rows,strict=True)]
-            print(name,len(rows), "correct",sum(e==0 for e,_,_ in scores),"err flips bad",np.sum(scores,axis=0),flush=True)
+            scores = report(data, rows)
+            print(name, len(rows), "correct", scores["correct"], "err flips bad",
+                  [scores[k] for k in ("err", "flips", "bad")],
+                  "prefix_errors", scores["prefix_errors"], "prefix_chars", scores["prefix_chars"], flush=True)
             (OUT/f"{args.tag}-{name}.json").write_text(json.dumps(rows,ensure_ascii=False),"utf8")
 
 

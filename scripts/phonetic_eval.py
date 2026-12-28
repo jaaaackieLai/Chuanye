@@ -111,6 +111,7 @@ def direct(evidence, hold):
 def report(data, rows, strict=False):
     from phonetic import NORMAL
     err = flips = bad = right = whole = fullerr = recall = 0
+    prefix_errors = prefix_chars = 0
     for case, r in zip(data, rows, strict=True):
         e, f, b = metrics(case.text, r["seq"], strict)
         err += e
@@ -120,11 +121,17 @@ def report(data, rows, strict=False):
         a, z = case.text, r["whole"]
         if not strict:
             a, z = a.translate(NORMAL), z.translate(NORMAL)
+        # 同一個錯字若持續顯示三步就計三次，即使整句完成前已經修正。
+        for prefix in r["seq"]:
+            visible = prefix if strict else prefix.translate(NORMAL)
+            prefix_chars += len(visible)
+            prefix_errors += sum(x != y for x, y in zip(visible, a))
         fullerr += sum(x != y for x, y in zip(a, z, strict=True))
         whole += a == z
         recall += any(a == (c if strict else c.translate(NORMAL)) for c in r.get("candidates", []))
     chars = sum(len(x.text) for x in data)
     return dict(n=len(data), chars=chars, whole=whole, whole_err=fullerr, correct=right, err=err,
+                prefix_errors=prefix_errors, prefix_chars=prefix_chars,
                 flips=flips, bad=bad, sentence_pct=round(100*right/len(data), 3),
                 char_pct=round(100*(1-err/chars), 3), oracle=recall if "candidates" in rows[0] else None)
 

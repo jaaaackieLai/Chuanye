@@ -45,7 +45,8 @@ def summary(args):
             totals[label] = scores
             r = scores["standard"]
             a, b = r["old"], r["new"]
-            print(label, a["n"], *(f"{k} {a[k]}/{b[k]}" for k in ("whole","correct","err","bad","flips")),
+            print(label, a["n"], *(f"{k} {a[k]}/{b[k]}" for k in ("whole","correct","err","bad","flips","prefix_errors")),
+                  "prefix_chars", a["prefix_chars"],
                   "win/loss", r["wins"], r["losses"], "p", round(r["paired_p"], 5),
                   "absent/late", r["absent"], r["late"], "oracle", b["oracle"],
                   "strict", *(scores["strict"][k]["correct"] for k in ("old","new")))

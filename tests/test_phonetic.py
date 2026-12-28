@@ -139,6 +139,15 @@ class Evaluation(unittest.TestCase):
             result = model.choose("前文", ["ㄍㄨㄥ", "ㄕˋ"])
         self.assertIn(result, ("公式", "工式"))
 
+    def test_report_counts_wrong_characters_until_they_are_corrected(self):
+        from phonetic_eval import report
+        data = list(cases(["他在家\tㄊㄚ ㄗㄞˋ ㄐㄧㄚ"]))
+        rows = [dict(whole="他在家", seq=["她", "她再", "他在家"])]
+        normal = report(data, rows)
+        self.assertEqual((normal["err"], normal["bad"]), (0, 0))
+        self.assertEqual((normal["prefix_errors"], normal["prefix_chars"]), (1, 6))
+        self.assertEqual(report(data, rows, strict=True)["prefix_errors"], 3)
+
     def test_every_prefix_counts_and_only_correct_to_wrong_is_damage(self):
         from phonetic import metrics
         result = metrics("我在家", ["我", "我在", "我再家"])
