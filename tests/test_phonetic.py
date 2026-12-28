@@ -268,6 +268,21 @@ class Evaluation(unittest.TestCase):
         train = np.array([2, 3, 4, 5, 6, 7, 8, 4, 0, 7, 8])
         self.assertEqual(independent(items, chars, [train], chunk=4), items[1:])
 
+    def test_replay_accumulates_changes_only_in_their_own_decision(self):
+        import torch
+        from train_zhang import score_change
+
+        # 第一筆決策改了兩字，第二筆沒有可調整的位置。第三筆反向改字。
+        rows = torch.tensor([0, 0, 2])
+        keep = torch.tensor([0, 1, 2])
+        edit = torch.tensor([1, 2, 1])
+        hidden = torch.tensor([[1., 0.], [0., 2.], [0., 1.]])
+        delta = torch.tensor([[0., 0.], [1., 1.], [1., 3.]], requires_grad=True)
+        shift = score_change(3, rows, keep, edit, hidden, delta)
+        torch.testing.assert_close(shift, .805*torch.tensor([5., 0., -2.]))
+        shift.sum().backward()
+        torch.testing.assert_close(delta.grad, .805*torch.tensor([[-1., 0.], [1., -1.], [0., 1.]]))
+
     def test_homophone_training_and_packing_round_half_steps_identically(self):
         import numpy as np
         import torch
