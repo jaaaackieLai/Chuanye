@@ -148,6 +148,25 @@ fn taiwan_terms_are_ready_before_the_following_syllable() {
 }
 
 #[test]
+fn dai_is_selected_before_the_next_syllable() {
+    let mut ready = 0;
+    let mut total = 0;
+    for line in include_str!("../../../tests/phonetic-dai.tsv").lines().filter(|s| !s.starts_with('#')) {
+        let (text, reading) = line.split_once('\t').unwrap();
+        let index = reading.split(' ').position(|s| s == "ㄉㄞˋ").unwrap();
+        let mut editor = Editor::new(&MODEL, None);
+        let mut cache = Cache::default();
+        for syllable in syls(reading).into_iter().take(index + 1) {
+            type_one(&mut editor, None, &mut cache, syllable);
+        }
+        ready += usize::from(editor.preedit().chars().last().unwrap() == text.chars().nth(index).unwrap());
+        total += 1;
+    }
+    assert_eq!(total, 36);
+    assert!(ready >= 24, "輸入 ㄉㄞˋ 時只選對 {ready} 句");
+}
+
+#[test]
 fn the_loan_pun_does_not_replace_family_generations() {
     for (reading, text) in [
         ("ㄊㄚ ㄇㄣ˙ ㄐㄧㄚ ㄌㄧㄡˋ ㄉㄞˋ ㄊㄨㄥˊ ㄊㄤˊ", "他們家六代同堂"),
@@ -166,6 +185,7 @@ fn homophone_errors_and_changes_stay_within_budget() {
         ("新語境", include_str!("../../../tests/phonetic-transfer.tsv"), 9, 2),
         ("新增詞對照", include_str!("../../../tests/phonetic-term-transfer.tsv"), 5, 4),
         ("同音語境", include_str!("../../../tests/phonetic-contrast.tsv"), 6, 4),
+        ("ㄉㄞˋ", include_str!("../../../tests/phonetic-dai.tsv"), 3, 1),
         ("日常", include_str!("../../../tests/phonetic-everyday.tsv"), 1, 0),
     ] {
         let (mut errors, mut bad) = (0, 0);
