@@ -1,8 +1,9 @@
-"""建置：python build.py [all|engine|tip|installer|test|blackbox|pack-model|keep-deps]。成品在 build/ 與 dist/。
+"""建置：python build.py [all|engine|tip|installer|test|test-tip|blackbox|pack-model|keep-deps]。成品在 build/ 與 dist/。
   engine     評測與統計工具
   tip        輸入法 DLL（64 與 32 位元）、設定程式、語音聽寫程式、測試用程式
   installer  安裝檔，以及它附上的 Cargo 套件授權（需要 cargo-about）
   test       執行 Rust 測試
+  test-tip   建置輸入法與測試程式，略過離線評測工具
   blackbox   tests/ 的 C++ 測試程式，從外部操作 DLL
   all        以上除了 test 的全部（預設）
   keep-deps  刪除自己的編譯結果，只留下相依套件的。GitHub 用它準備快取
@@ -74,14 +75,17 @@ def build_engine():
     cargo("build", "quick", "--workspace", *(x for name in tools for x in ("--bin", name)))   # 用 --workspace 的原因見 build_product
     for name in tools: put(QUICK / f"{name}.exe")
 
-def build_product():
+def build_product(test_only=False):
     """相依套件的功能由同一個指令選到的套件決定。分開編譯 tip 和 voice 時功能不同，windows 會多編譯一次（GitHub 上超過 1 分鐘）"""
     cargo("build", "release", "-p", "tip", "-p", "settings", "-p", "voice", "--lib", "--bins")
     cargo("build", "release", "-p", "tip", "--target", X86)
-    cargo("build", "quick", "--workspace", "--examples")
+    exclude = ("--exclude", "tools") if test_only else ()
+    cargo("build", "quick", "--workspace", "--examples", *exclude)
     put(RELEASE / "chuanye.dll", "Chuanye64.dll"); put(f"build/target/{X86}/release/chuanye.dll", "Chuanye32.dll")
     put(RELEASE / "ChuanyeSettings.exe"); put(RELEASE / "ChuanyeForward.exe"); put(RELEASE / "ChuanyeVoice.exe")
-    for src in pathlib.Path("crates").glob("*/examples/*.rs"): put(QUICK / f"examples/{src.stem}.exe")   # 測試專用，不進安裝檔
+    for src in pathlib.Path("crates").glob("*/examples/*.rs"):
+        if test_only and src.parents[1].name == "tools": continue
+        put(QUICK / f"examples/{src.stem}.exe")   # 測試專用，不進安裝檔
 
 def keep_deps():
     """自己的程式每次都要重新編譯，不放進快取"""
@@ -108,7 +112,7 @@ def build_installer(names):
     run(os.path.expandvars(r"%LOCALAPPDATA%\Programs\Inno Setup 7\ISCC.exe"), "/Q", f"/DCyVer={version}", f"/DCyModel={names['model']}", f"/DCyEnglish={names['english']}", f"/DCyRerank={names['rerank']}", "installer/chuanye.iss")
 
 def main(what):
-    if what not in ("all", "engine", "tip", "installer", "test", "blackbox", "pack-model", "keep-deps"): sys.exit(__doc__)
+    if what not in ("all", "engine", "tip", "installer", "test", "test-tip", "blackbox", "pack-model", "keep-deps"): sys.exit(__doc__)
     os.chdir(pathlib.Path(__file__).resolve().parent)
     for d in ("build/tmp", "dist"): os.makedirs(d, exist_ok=True)
     if what == "pack-model": return [pack(stem) for stem in PACKED]
@@ -119,7 +123,7 @@ def main(what):
     names = {stem: model(stem) for stem in PACKED}
     os.environ.update({f"CY_{stem.upper()}_FILE": name for stem, name in names.items()})   # crates/common/res/embed.rs 會讀取
     if what == "test": return cargo("test", "quick", "--workspace", "--lib", "--test", "*")          # 執行檔和 examples 沒有測試，不必連結
-    if what in ("all", "tip", "installer"): build_product()
+    if what in ("all", "tip", "installer", "test-tip"): build_product(test_only=what == "test-tip")
     if what in ("all", "engine"): build_engine()
     if what in ("all", "installer"): build_installer(names)
 

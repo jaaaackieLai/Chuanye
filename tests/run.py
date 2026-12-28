@@ -73,8 +73,13 @@ def upgrade(name, dll, exe, *more):
             (root / version).mkdir(); shutil.copyfile(src, root / version / dll)
         return run(name, B / exe, root, dll, *more, timeout=100)
 
+def build_test_tip():
+    # Windows 無法覆寫離線評測正在執行的 phonetic_baseline.exe，Cargo 會回報 os error 5。
+    # auto 和 voice 都不使用 tools 的評測程式，建置時只略過該套件的 examples。
+    return run("build", PY, "build.py", "test-tip")
+
 def auto():
-    if not run("build", PY, "build.py", "tip"): return False
+    if not build_test_tip(): return False
     with cf.ThreadPoolExecutor() as pool:
         jobs = [pool.submit(run, *j) for j in (
             ("blackbox-build", PY, "build.py", "blackbox"), ("rust", PY, "build.py", "test"), ("update", PY, "tests/test_update.py"),
@@ -109,7 +114,7 @@ def voice():
     models = pathlib.Path(os.environ.setdefault("CHUANYE_VOICE_DIR", str(B / "voice")))
     if not (models / "Chuanye-voice.gguf").is_file():
         print(f"略過  {models} 沒有 Chuanye-voice.gguf。用 build/voice_tool.exe install 下載，或用 CHUANYE_VOICE_DIR 指定位置"); return True
-    if not run("build", PY, "build.py", "tip") or not run("blackbox-build", PY, "build.py", "blackbox"): return False
+    if not build_test_tip() or not run("blackbox-build", PY, "build.py", "blackbox"): return False
     wav = ROOT / "tests/voice/tw4.wav"; text = B / "tmp/voice-expected.txt"
     text.write_text((ROOT / "tests/voice/expected.txt").read_text("utf-8").splitlines()[3], "utf-8")
     with wave.open(str(wav)) as w: ms = w.getnframes() * 1000 // w.getframerate() + 300
