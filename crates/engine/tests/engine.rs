@@ -764,6 +764,15 @@ fn commit_on_punctuation() {
 }
 
 #[test]
+fn caps_lock_keeps_zhuyin_input() {
+    let mut t = typist();
+    for c in "su3".chars() {
+        assert!(t.key(Key { vk: c.to_ascii_uppercase() as u32, ch: Some(c), caps: true, ..Key::default() }));
+    }
+    assert_eq!(t.p(), "你");
+}
+
+#[test]
 fn letters_and_digits() {
     let mut e = typist();
     assert!(!e.ch('A'));

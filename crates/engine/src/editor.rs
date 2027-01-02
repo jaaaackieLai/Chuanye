@@ -650,9 +650,12 @@ impl<'a> Editor<'a> {
             return self.composing();
         }
         let Some(c) = k.ch else { return self.composing() && is_edit_key(k.vk) };
-        // 大寫鎖定：直接打英文
-        if k.numpad || c.is_ascii_lowercase() && (k.caps || k.shift) {
+        if k.numpad {
             return self.composing();
+        }
+        if k.shift && c.is_ascii_lowercase() {
+            // 開著 Caps Lock 時，應用程式會把 Shift 加字母打成小寫，改由川頁送出大寫。
+            return k.caps || self.composing();
         }
         if k.shift {
             return half_width(c, true).is_some();
@@ -785,7 +788,7 @@ impl<'a> Editor<'a> {
             self.comp.clear();
             return;
         }
-        if plain.is_some_and(|c| !(k.caps && c.is_ascii_lowercase()) && self.comp.put(c)) {
+        if plain.is_some_and(|c| self.comp.put(c)) {
             return;
         }
         match k.vk {
@@ -803,8 +806,8 @@ impl<'a> Editor<'a> {
 
     fn press_char(&mut self, k: &Key, c: char) {
         let letter = c.is_ascii_lowercase();
-        if k.numpad || letter && (k.shift || k.caps) {
-            self.type_symbol(if k.shift != k.caps { c.to_ascii_uppercase() } else { c });
+        if k.numpad || letter && k.shift {
+            self.type_symbol(c.to_ascii_uppercase());
         } else if !k.shift && self.comp.put(c) {
         } else if !k.shift && c == '`' {
             self.prefix = true;

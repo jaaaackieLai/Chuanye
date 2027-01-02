@@ -12,8 +12,13 @@ static void Pump(int ms = 0) { DWORD t = GetTickCount(); MSG m; do { while (Peek
 static Com<ITfContext> Ctx() { Com<ITfDocumentMgr> d; Com<ITfContext> c; if (SUCCEEDED(tm->GetFocus(d.out())) && d) d->GetTop(c.out()); return c; }
 static std::wstring Text() { wchar_t b[1024]; GetWindowTextW(E, b, 1024); return b; }
 // 從全部放開的狀態開始：使用者可能正按著 Alt 或開著 Caps Lock，新的執行緒會沿用
-static void Shift(bool on, bool ctrl = false, bool alt = false) { BYTE k[256] = {}; k[VK_SHIFT] = on ? 0x80 : 0; k[VK_CONTROL] = ctrl ? 0x80 : 0; k[VK_MENU] = alt ? 0x80 : 0; SetKeyboardState(k); }
-static bool Key(int vk, bool shift = false, bool ctrl = false, bool alt = false) {
+static void Modifiers(bool shift = false, bool ctrl = false, bool alt = false, bool caps = false) {
+  BYTE k[256] = {};
+  k[VK_SHIFT] = shift ? 0x80 : 0; k[VK_CONTROL] = ctrl ? 0x80 : 0; k[VK_MENU] = alt ? 0x80 : 0;
+  k[VK_CAPITAL] = caps ? 1 : 0;
+  SetKeyboardState(k);
+}
+static bool Key(int vk, bool shift = false, bool ctrl = false, bool alt = false, bool caps = false) {
   if (g_userInput) { puts("ABORT: user input detected"); ExitProcess(6); }
   // TSF 測試能模擬鍵盤，但 Shift 切換會讀取系統滑鼠鍵。拖曳時先等按鍵放開。
   if (vk == VK_SHIFT) {
@@ -24,8 +29,8 @@ static bool Key(int vk, bool shift = false, bool ctrl = false, bool alt = false)
     }
   }
   auto c = Ctx(); if (!c) { puts("no context"); fails++; return false; }
-  WINBOOL t = 0, e = 0; Shift(shift, ctrl, alt); ks->OnTestKeyDown(c.p, vk, 0, &t); if (t) ks->OnKeyDown(c.p, vk, 0, &e); OK(t == e);
-  WINBOOL u; ks->OnTestKeyUp(c.p, vk, 0, &u); Shift(false); Pump(); return e;
+  WINBOOL t = 0, e = 0; Modifiers(shift, ctrl, alt, caps); ks->OnTestKeyDown(c.p, vk, 0, &t); if (t) ks->OnKeyDown(c.p, vk, 0, &e); OK(t == e);
+  WINBOOL u; ks->OnTestKeyUp(c.p, vk, 0, &u); Modifiers(); Pump(); return e;
 }
 static void Type(const char* s) { for (; *s; s++) { const Stroke k = KeyOf(*s); Key(k.vk, k.shift, k.ctrl); } }
 // 應用程式自己插入字母：按鍵不被攔截，再由 RichEdit 處理 WM_CHAR
@@ -47,6 +52,14 @@ int wmain(int argc, wchar_t** argv) {
   OK(tip->ActivateEx(tm.p, tid, 0) == S_OK); OK(SUCCEEDED(tip->QueryInterface(IID_ITfKeyEventSink, ks.vout())));
   // 候選窗：打字時不出現，按 ↓ 或空白鍵才打開
   for (int vk : {VK_DOWN, VK_SPACE}) { SetWindowTextW(E, L""); Type("su3cl3"); OK(!Cand() || !IsWindowVisible(Cand())); OK(Key(vk)); OK(Cand() && IsWindowVisible(Cand())); Key(VK_ESCAPE); Key(VK_ESCAPE); Key(VK_ESCAPE); } SetWindowTextW(E, L"");
+  // 中文模式開著 Caps Lock：按住 Shift 打大寫，放開後繼續打注音。
+  {
+    auto locked = [](int vk, bool shift = false) { return Key(vk, shift, false, false, true); };
+    OK(locked('A', true)); EQ(Text(), L"A");
+    OK(locked('S')); OK(locked('U')); OK(locked('3')); OK(locked('B', true));
+    OK(locked(VK_RETURN)); EQ(Text(), L"A你B");
+    SetWindowTextW(E, L"");
+  }
   // 基本輸入
   Type("su3"); EQ(Text(), L"你"); Type("cl"); EQ(Text(), L"你ㄏㄠ"); Type("3"); EQ(Text(), L"你好"); Type("g4ru,4"); EQ(Text(), L"你好世界"); OK(Key(VK_RETURN)); EQ(Text(), L"你好世界"); OK(!Key(VK_RETURN)); OK(!Key(VK_BACK));
   // 第二段接在後面；標點留在組字區
